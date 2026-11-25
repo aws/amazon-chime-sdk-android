@@ -1,0 +1,560 @@
+/*
+ * Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.amazonaws.services.chime.sdkdemo.ui.screens
+
+import android.view.accessibility.AccessibilityManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.ClosedCaptionOff
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.NetworkWifi1Bar
+import androidx.compose.material.icons.filled.PanTool
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.ScreenShare
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.StopScreenShare
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VideocamOff
+import androidx.compose.material.icons.filled.ViewQuilt
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoPauseState
+import com.amazonaws.services.chime.sdkdemo.app.DemoViewModel
+import com.amazonaws.services.chime.sdkdemo.config.Strings
+import com.amazonaws.services.chime.sdkdemo.session.Connection
+import com.amazonaws.services.chime.sdkdemo.session.MeetingController
+import com.amazonaws.services.chime.sdkdemo.session.REACTION_EMOJI
+import com.amazonaws.services.chime.sdkdemo.session.StageItem
+import com.amazonaws.services.chime.sdkdemo.session.StageLayout
+import com.amazonaws.services.chime.sdkdemo.ui.components.ButtonKind
+import com.amazonaws.services.chime.sdkdemo.ui.components.ComposableTinted
+import com.amazonaws.services.chime.sdkdemo.ui.components.DemoButton
+import com.amazonaws.services.chime.sdkdemo.ui.components.MenuEntry
+import com.amazonaws.services.chime.sdkdemo.ui.components.MenuList
+import com.amazonaws.services.chime.sdkdemo.ui.components.exposeTestTags
+import com.amazonaws.services.chime.sdkdemo.ui.theme.Demo
+import com.amazonaws.services.chime.sdkdemo.ui.theme.Radius
+import kotlinx.coroutines.delay
+
+private sealed class Sheet {
+    object React : Sheet()
+    object More : Sheet()
+    object Audio : Sheet()
+    object Details : Sheet()
+    data class TileOptions(val item: StageItem) : Sheet()
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Unit, enterPip: (() -> Unit)?) {
+    val colors = Demo.colors
+    val config = vm.config
+    var sheet by remember { mutableStateOf<Sheet?>(null) }
+    var panel by remember { mutableStateOf<Panel?>(null) }
+    var leaveDialog by remember { mutableStateOf<Boolean?>(null) }
+    var dockVisible by remember { mutableStateOf(true) }
+    var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var inviteDismissed by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val touchExploration = remember { context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true }
+
+    LaunchedEffect(lastTouch, sheet, panel, leaveDialog) {
+        dockVisible = true
+        if (sheet == null && panel == null && leaveDialog == null && !touchExploration) {
+            delay(AUTO_HIDE_MS)
+            dockVisible = false
+        }
+    }
+    LaunchedEffect(panel) { c.chatOpen = panel == Panel.Chat }
+    androidx.activity.compose.BackHandler(panel != null) { panel = null }
+    var captionsShown by remember { mutableStateOf(false) }
+    LaunchedEffect(c.captionsUpdatedAtMs) {
+        if (c.captionsUpdatedAtMs == 0L) return@LaunchedEffect
+        captionsShown = true
+        delay(CAPTIONS_HIDE_MS)
+        captionsShown = false
+    }
+
+    if (vm.inPictureInPicture) {
+        StageView(c, config, compact = true, onTileMenu = {}, modifier = Modifier.fillMaxSize())
+        return
+    }
+
+    val touch = { lastTouch = System.currentTimeMillis() }
+    BoxWithConstraints(Modifier.fillMaxSize().background(colors.bg)) {
+        val compact = maxWidth < 600.dp
+        Column(Modifier.fillMaxSize()) {
+            if (!compact) Header(c, vm, onInfo = { sheet = Sheet.Details })
+            Box(Modifier.weight(1f).fillMaxWidth().then(if (compact) Modifier.statusBarsPadding() else Modifier.padding(horizontal = 6.dp))) {
+                StageView(
+                    c, config, compact,
+                    onTileMenu = { sheet = Sheet.TileOptions(it) },
+                    modifier = Modifier.fillMaxSize().testTag("stage").then(if (compact) Modifier else Modifier.clip(Radius.m))
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = if (dockVisible) Strings.hideControls else Strings.showControls) {
+                            if (dockVisible) dockVisible = false else touch()
+                        }
+                )
+                if (compact) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        dockVisible && panel == null, Modifier.align(Alignment.TopStart).padding(start = 8.dp),
+                        enter = fadeIn(tween(200)), exit = fadeOut(tween(200))
+                    ) {
+                        TitlePill(c) { sheet = Sheet.Details; touch() }
+                    }
+                    Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ConnectionPill(c)
+                    }
+                }
+                val alone = c.participants.values.count { !it.isContent } <= 1
+                if (alone && !inviteDismissed && c.started) {
+                    InviteBanner(compact, Modifier.align(Alignment.TopCenter).padding(top = if (compact) 56.dp else 12.dp), onCopy = { vm.copyJoinLink(copy) }, onDismiss = { inviteDismissed = true })
+                }
+                FloatingReactions(c, Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.6f))
+                val captionsFresh = c.captionsVisible && captionsShown
+                if (captionsFresh) {
+                    CaptionsBar(c, config, onClick = { panel = Panel.Transcript }, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (compact && dockVisible) 84.dp else 12.dp, start = 8.dp, end = 8.dp))
+                }
+                if (panel != null) {
+                    Box(
+                        Modifier.fillMaxSize().then(if (compact) Modifier else Modifier.padding(8.dp)).background(colors.bgElevated, if (compact) RoundedCornerShape(0.dp) else Radius.l)
+                            .padding(bottom = if (compact) 72.dp else 0.dp)
+                    ) {
+                        when (panel) {
+                            Panel.People -> PeoplePanel(c, config) { panel = null }
+                            Panel.Chat -> ChatPanel(c) { panel = null }
+                            Panel.Transcript -> TranscriptPanel(c) { panel = null }
+                            Panel.Metrics -> MetricsPanel(c) { panel = null }
+                            null -> Unit
+                        }
+                    }
+                }
+                if (compact) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        dockVisible || panel != null, Modifier.align(Alignment.BottomCenter),
+                        enter = slideInVertically(tween(200)) { it }, exit = slideOutVertically(tween(200)) { it } + fadeOut()
+                    ) {
+                        Dock(c, vm, compact = true, panel, onPanel = { panel = if (panel == it) null else it; touch() }, onSheet = { sheet = it; touch() }, onLeave = { leaveDialog = false })
+                    }
+                }
+            }
+            if (!compact) Dock(c, vm, compact = false, panel, onPanel = { panel = if (panel == it) null else it }, onSheet = { sheet = it }, onLeave = { leaveDialog = false })
+        }
+        com.amazonaws.services.chime.sdkdemo.ui.components.ToastStack(vm.toasts, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp))
+    }
+
+    sheet?.let { current ->
+        ModalBottomSheet(onDismissRequest = { sheet = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.bgElevated) {
+            val close = { sheet = null }
+            when (current) {
+                Sheet.React -> ReactSheet(c, close)
+                Sheet.More -> MenuList(moreEntries(c, vm, enterPip, onPanel = { panel = it }, onDetails = { sheet = Sheet.Details }, onAudio = { sheet = Sheet.Audio }, onEnd = { leaveDialog = true }), onDismiss = close)
+                Sheet.Audio -> MenuList(audioEntries(c, vm), onDismiss = close)
+                Sheet.Details -> MeetingDetails(c, config) { vm.copyJoinLink(copy) }
+                is Sheet.TileOptions -> MenuList(tileEntries(c, vm, current.item), onDismiss = close)
+            }
+        }
+    }
+
+    leaveDialog?.let { endMode ->
+        AlertDialog(
+            onDismissRequest = { leaveDialog = null },
+            containerColor = colors.bgElevated,
+            title = { Text(if (endMode) Strings.endTitle else Strings.leaveTitle, color = colors.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
+            text = { Text(if (endMode) Strings.endBody else Strings.leaveBody, color = colors.textMuted) },
+            confirmButton = {
+                Row(Modifier.exposeTestTags(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DemoButton(Strings.endForEveryone, { if (endMode) { leaveDialog = null; c.endForEveryone() } else leaveDialog = true }, kind = if (endMode) ButtonKind.Danger else ButtonKind.GhostDanger, small = true, tag = "buttonEndConfirm")
+                    if (!endMode) DemoButton(Strings.leave, { leaveDialog = null; c.leave() }, kind = ButtonKind.Danger, small = true, tag = "buttonLeaveConfirm")
+                }
+            },
+            dismissButton = { DemoButton(Strings.cancel, { leaveDialog = null }, kind = ButtonKind.Ghost, small = true) }
+        )
+    }
+}
+
+@Composable
+private fun Header(c: MeetingController, vm: DemoViewModel, onInfo: () -> Unit) {
+    val colors = Demo.colors
+    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp).height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(c.title, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+        IconButton(onClick = onInfo, modifier = Modifier.size(28.dp)) { Icon(Icons.Filled.Info, Strings.meetingDetails, Modifier.size(16.dp), tint = colors.textMuted) }
+        Spacer(Modifier.weight(1f))
+        ConnectionPill(c)
+        if (vm.config.bool("developerMode")) {
+            Text(c.joinInfo.mediaRegion, color = colors.textMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp))
+        }
+        MeetingTimer(c)
+    }
+}
+
+@Composable
+private fun MeetingTimer(c: MeetingController) {
+    val elapsed = elapsedText(c) ?: return
+    Text(elapsed, color = Demo.colors.textMuted, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
+}
+
+/** Time since this attendee joined as m:ss, or null before the session starts. */
+@Composable
+private fun elapsedText(c: MeetingController): String? {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    if (c.startedAtMs == 0L) return null
+    val seconds = (now - c.startedAtMs) / 1000
+    return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
+}
+
+@Composable
+private fun TitlePill(c: MeetingController, onClick: () -> Unit) {
+    val elapsed = elapsedText(c)
+    val label = Strings.meetingDetailsLabel(c.title, elapsed)
+    Box(
+        Modifier.defaultMinSize(minHeight = 48.dp).clickable(onClick = onClick).testTag("titlePill").semantics(mergeDescendants = true) { contentDescription = label },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Row(Modifier.background(Demo.colors.mediaScrimStrong, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(c.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp))
+            if (elapsed != null) Text(elapsed, color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
+        }
+    }
+}
+
+@Composable
+private fun ConnectionPill(c: MeetingController) {
+    if (c.connection == Connection.Good) return
+    val colors = Demo.colors
+    Row(Modifier.background(colors.mediaScrimStrong, RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.NetworkWifi1Bar, null, Modifier.size(14.dp), tint = colors.warning)
+        Spacer(Modifier.size(4.dp))
+        Text(if (c.connection == Connection.Reconnecting) Strings.reconnecting else Strings.weakConnectionPill, color = colors.warning, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun InviteBanner(compact: Boolean, modifier: Modifier, onCopy: () -> Unit, onDismiss: () -> Unit) {
+    val colors = Demo.colors
+    Row(
+        modifier.padding(horizontal = 8.dp).background(colors.bgElevated, Radius.l).padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(Strings.onlyOneHere, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        if (!compact) Text(" " + Strings.onlyOneHereDetail, color = colors.text, fontSize = 13.sp)
+        Spacer(Modifier.size(12.dp))
+        DemoButton(if (compact) Strings.copyLink else Strings.copyJoinLink, onCopy, kind = ButtonKind.Primary, small = true, icon = Icons.Filled.ContentCopy)
+        IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) { Icon(Icons.Filled.Close, Strings.dismiss, Modifier.size(16.dp), tint = colors.textMuted) }
+    }
+}
+
+@Composable
+private fun FloatingReactions(c: MeetingController, modifier: Modifier) {
+    BoxWithConstraints(modifier) {
+        c.floatingReactions.forEach { reaction ->
+            androidx.compose.runtime.key(reaction.id) {
+                val progress = remember { androidx.compose.animation.core.Animatable(0f) }
+                LaunchedEffect(reaction.id) { progress.animateTo(1f, tween(2600)) }
+                val p = progress.value
+                Column(
+                    Modifier.offset(x = maxWidth * reaction.x - 20.dp, y = maxHeight - maxHeight * 1.2f * p)
+                        .graphicsAlpha(if (p < 0.1f) p * 10 else 1f - p),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(reaction.emoji, fontSize = 32.sp)
+                    Text(reaction.sender, color = Color.White, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+}
+
+private fun Modifier.graphicsAlpha(alpha: Float) = this.alpha(alpha.coerceIn(0f, 1f))
+
+@Composable
+private fun Dock(c: MeetingController, vm: DemoViewModel, compact: Boolean, panel: Panel?, onPanel: (Panel) -> Unit, onSheet: (Sheet) -> Unit, onLeave: () -> Unit) {
+    val colors = Demo.colors
+    val disabledForReplica = c.isReplica && !c.promoted
+    val me = c.participants[c.selfAttendeeId]
+    Row(
+        Modifier.fillMaxWidth().background(colors.bgElevated).navigationBarsPadding().padding(horizontal = 6.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        DockButton(
+            if (c.muted) Strings.unmute else Strings.mute, "buttonMute",
+            state = if (c.muted) DockState.DeviceOff else DockState.Normal, enabled = !disabledForReplica, showLabel = !compact,
+            iconContent = { tint ->
+                if (c.muted) Icon(Icons.Filled.MicOff, null, Modifier.size(22.dp), tint = tint) else MicLevelIcon(me?.level ?: 0f, "", 22.dp, tint)
+            }
+        ) { c.toggleMute() }
+        val cameraLabel = if (c.sendingVideo) Strings.stopVideo else Strings.startVideo
+        val effectOn = vm.config.string("backgroundEffect") != "none"
+        DockButton(
+            cameraLabel, "buttonCamera",
+            icon = if (c.sendingVideo) Icons.Filled.Videocam else Icons.Filled.VideocamOff,
+            state = if (c.sendingVideo) DockState.Normal else DockState.DeviceOff, enabled = !c.videoDisabled && !disabledForReplica, showLabel = !compact,
+            dot = effectOn, description = if (effectOn) Strings.withBackgroundEffect(cameraLabel) else cameraLabel
+        ) { c.toggleVideo() }
+        DockButton(
+            if (c.sharing) Strings.stopShare else Strings.share, "buttonShare",
+            icon = if (c.sharing) Icons.Filled.StopScreenShare else Icons.Filled.ScreenShare,
+            state = if (c.sharing) DockState.FeatureOn else DockState.Normal, enabled = !c.contentDisabled && !disabledForReplica, showLabel = !compact
+        ) { if (c.sharing) c.stopScreenShare() else vm.requestScreenCapture() }
+        DockButton(
+            if (c.handRaised) Strings.reactHandRaised else Strings.react, "buttonReact",
+            icon = if (c.handRaised) Icons.Filled.PanTool else Icons.Filled.EmojiEmotions,
+            state = if (c.handRaised) DockState.FeatureOn else DockState.Normal, enabled = !disabledForReplica, showLabel = !compact
+        ) { onSheet(Sheet.React) }
+        val count = c.participants.values.count { !it.isContent }
+        DockButton(Strings.people, "buttonPeople", icon = Icons.Filled.People, state = if (panel == Panel.People) DockState.FeatureOn else DockState.Normal, showLabel = !compact, badge = if (count > 0) "$count" else null) { onPanel(Panel.People) }
+        DockButton(Strings.chat, "buttonChat", icon = Icons.Filled.ChatBubbleOutline, state = if (panel == Panel.Chat) DockState.FeatureOn else DockState.Normal, showLabel = !compact, badge = c.unreadChat.takeIf { it > 0 }?.toString(), accentBadge = true) { onPanel(Panel.Chat) }
+        DockButton(Strings.more, "buttonMore", icon = Icons.Filled.MoreHoriz, showLabel = !compact) { onSheet(Sheet.More) }
+        Box(
+            Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clip(Radius.m).background(colors.dangerStrong).clickable(onClick = onLeave).testTag("buttonLeave")
+                .semantics { contentDescription = Strings.leave }.padding(horizontal = 12.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Logout, null, Modifier.size(20.dp), tint = Color.White)
+                if (!compact) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(Strings.leave, color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+private enum class DockState { Normal, DeviceOff, FeatureOn }
+
+@Composable
+private fun DockButton(
+    label: String,
+    tag: String,
+    icon: ImageVector? = null,
+    state: DockState = DockState.Normal,
+    enabled: Boolean = true,
+    showLabel: Boolean,
+    badge: String? = null,
+    accentBadge: Boolean = false,
+    dot: Boolean = false,
+    iconContent: ComposableTinted? = null,
+    description: String = label,
+    onClick: () -> Unit
+) {
+    val colors = Demo.colors
+    val (bg, tint) = when (state) {
+        DockState.DeviceOff -> colors.danger.copy(alpha = 0.16f) to colors.danger
+        DockState.FeatureOn -> colors.accent.copy(alpha = 0.18f) to colors.accent
+        DockState.Normal -> Color.Transparent to colors.text
+    }
+    Box(
+        Modifier
+            .defaultMinSize(minWidth = 44.dp, minHeight = 48.dp)
+            .clip(Radius.m)
+            .background(bg)
+            .clickable(enabled = enabled, onClick = onClick)
+            .testTag(tag)
+            .semantics { contentDescription = description }
+            .graphicsAlpha(if (enabled) 1f else 0.4f)
+            .padding(horizontal = if (showLabel) 10.dp else 8.dp, vertical = if (showLabel) 6.dp else 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (iconContent != null) iconContent(tint) else if (icon != null) Icon(icon, null, Modifier.size(22.dp), tint = tint)
+            if (showLabel) Text(label, color = colors.textMuted, fontSize = 11.sp, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
+        }
+        if (badge != null) {
+            Box(
+                Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-4).dp).background(if (accentBadge) colors.accentStrong else colors.surfaceActive, RoundedCornerShape(9.dp)).widthIn(min = 18.dp).padding(horizontal = 5.dp),
+                contentAlignment = Alignment.Center
+            ) { Text(badge, color = if (accentBadge) Color.White else colors.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center) }
+        }
+        if (dot) Box(Modifier.align(Alignment.TopEnd).size(7.dp).background(colors.accent, CircleShape))
+    }
+}
+
+@Composable
+private fun ReactSheet(c: MeetingController, close: () -> Unit) {
+    val colors = Demo.colors
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        LazyVerticalGrid(GridCells.Fixed(6), Modifier.fillMaxWidth()) {
+            items(REACTION_EMOJI) { (emoji, name) ->
+                Box(
+                    Modifier.size(52.dp).clip(Radius.m).clickable { close(); c.react(emoji) }.semantics { contentDescription = name },
+                    contentAlignment = Alignment.Center
+                ) { Text(emoji, fontSize = 26.sp) }
+            }
+        }
+        MenuList(listOf(MenuEntry.separator(), MenuEntry(if (c.handRaised) Strings.lowerHand else Strings.raiseHand, icon = Icons.Filled.PanTool, checked = c.handRaised) { c.toggleHand() }), onDismiss = close)
+    }
+    Spacer(Modifier.size(1.dp).background(colors.bg))
+}
+
+private fun moreEntries(
+    c: MeetingController,
+    vm: DemoViewModel,
+    enterPip: (() -> Unit)?,
+    onPanel: (Panel) -> Unit,
+    onDetails: () -> Unit,
+    onAudio: () -> Unit,
+    onEnd: () -> Unit
+): List<MenuEntry> {
+    val config = vm.config
+    val entries = mutableListOf(MenuEntry.header(Strings.meetingSection))
+    entries += MenuEntry(Strings.meetingDetails, icon = Icons.Filled.Info, onClick = onDetails)
+    entries += MenuEntry(Strings.audioOptions, icon = Icons.Filled.VolumeUp, onClick = onAudio)
+    if (c.isReplica) entries += MenuEntry(if (c.promoted) Strings.demote else Strings.promote, icon = Icons.Filled.WorkspacePremium) { c.togglePromotion() }
+    if (c.transcriptionActive) entries += MenuEntry(Strings.transcript, icon = Icons.Filled.ClosedCaption) { onPanel(Panel.Transcript) }
+    entries += if (c.transcriptionActive) {
+        MenuEntry(Strings.captions, icon = Icons.Filled.ClosedCaption, checked = c.captionsVisible) { c.captionsVisible = !c.captionsVisible }
+    } else {
+        MenuEntry(Strings.startCaptions, Strings.startCaptionsDescription, Icons.Filled.ClosedCaption, enabled = !c.transcriptionStarting) {
+            c.startTranscription { message ->
+                vm.toasts.show(Strings.couldNotStartTranscription(message), 8000, Strings.captionsSettings) { vm.settingsTab = "captions" }
+            }
+        }
+    }
+    if (c.transcriptionActive) entries += MenuEntry(Strings.stopTranscriptionForEveryone, icon = Icons.Filled.ClosedCaptionOff) { c.stopTranscription() }
+    entries += MenuEntry.separator()
+    entries += MenuEntry.header(Strings.layout)
+    entries += MenuEntry(Strings.layoutSpeaker, Strings.layoutSpeakerDescription, Icons.Filled.ViewQuilt, checked = c.layout == StageLayout.Speaker) { c.layout = StageLayout.Speaker }
+    entries += MenuEntry(Strings.layoutGallery, Strings.layoutGalleryDescription, Icons.Filled.GridView, checked = c.layout == StageLayout.Gallery) { c.layout = StageLayout.Gallery }
+    entries += MenuEntry(Strings.layoutSpotlight, Strings.layoutSpotlightDescription, Icons.Filled.CenterFocusStrong, checked = c.layout == StageLayout.Spotlight) { c.layout = StageLayout.Spotlight }
+    entries += MenuEntry.separator()
+    entries += MenuEntry.header(Strings.viewSection)
+    entries += MenuEntry(if (c.selfViewHidden) Strings.showSelfView else Strings.hideSelfView, icon = if (c.selfViewHidden) Icons.Filled.Visibility else Icons.Filled.VisibilityOff) { c.selfViewHidden = !c.selfViewHidden }
+    entries += MenuEntry(Strings.videoOnlyStage, icon = Icons.Filled.Videocam, checked = config.bool("videoOnlyStage")) {
+        config.set("videoOnlyStage", !config.bool("videoOnlyStage"))
+        c.updateSubscriptions()
+    }
+    entries += if (c.incomingVideoOff) {
+        MenuEntry(Strings.turnOnIncomingVideo, icon = Icons.Filled.Videocam) { c.turnOnIncomingVideo() }
+    } else {
+        MenuEntry(Strings.turnOffIncomingVideo, icon = Icons.Filled.VideocamOff) { c.turnOffIncomingVideo() }
+    }
+    if (enterPip != null) entries += MenuEntry(Strings.openPip, icon = Icons.Filled.PictureInPictureAlt, onClick = enterPip)
+    entries += MenuEntry.separator()
+    entries += MenuEntry(Strings.settings, icon = Icons.Filled.Settings) { vm.settingsTab = "general" }
+    entries += MenuEntry(Strings.developerOptions, icon = Icons.Filled.Code, checked = config.bool("developerMode")) { config.set("developerMode", !config.bool("developerMode")) }
+    if (config.bool("developerMode")) entries += MenuEntry(Strings.showMediaMetrics, icon = Icons.Filled.GraphicEq) { onPanel(Panel.Metrics) }
+    entries += MenuEntry.separator()
+    entries += MenuEntry(Strings.endMeetingForEveryone, icon = Icons.Filled.CallEnd, destructive = true, onClick = onEnd)
+    return entries
+}
+
+private fun audioEntries(c: MeetingController, vm: DemoViewModel): List<MenuEntry> =
+    listOf(MenuEntry.header(Strings.speaker)) +
+        c.audioDevices.map { device -> MenuEntry(device.label, checked = device == c.activeAudioDevice) { c.chooseAudioDevice(device) } } +
+        listOf(
+            MenuEntry.separator(),
+            MenuEntry(Strings.noiseSuppression, Strings.noiseSuppressionDescription, Icons.Filled.GraphicEq, checked = vm.config.bool("noiseSuppression")) {
+                c.setNoiseSuppression(!vm.config.bool("noiseSuppression"))
+            },
+            MenuEntry(Strings.muteIncomingAudio, icon = Icons.Filled.VolumeOff, checked = c.playbackMuted) { c.togglePlaybackMute() }
+        )
+
+private fun tileEntries(c: MeetingController, vm: DemoViewModel, item: StageItem): List<MenuEntry> {
+    val tile = (item as? StageItem.Video)?.tile ?: return emptyList()
+    if (tile.isLocal) {
+        val mirrored = vm.config.bool("mirrorSelfView")
+        return listOf(
+            MenuEntry(if (mirrored) Strings.stopMirroring else Strings.mirrorMyVideo, icon = Icons.Filled.Flip) { vm.config.set("mirrorSelfView", !mirrored) },
+            MenuEntry(Strings.hideSelfView, icon = Icons.Filled.VisibilityOff) { c.selfViewHidden = true }
+        )
+    }
+    val pinned = c.pinned == tile.attendeeId
+    return listOf(
+        MenuEntry(if (pinned) Strings.unpin else Strings.pinToStage, icon = Icons.Filled.PushPin) { c.togglePin(tile.attendeeId) },
+        MenuEntry(if (tile.pauseState == VideoPauseState.Unpaused) Strings.pauseVideo else Strings.resumeVideo, icon = if (tile.pauseState == VideoPauseState.Unpaused) Icons.Filled.Pause else Icons.Filled.PlayArrow) { c.togglePause(tile) }
+    )
+}
+
+private const val AUTO_HIDE_MS = 4000L
+private const val CAPTIONS_HIDE_MS = 6000L
