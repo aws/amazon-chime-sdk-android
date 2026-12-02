@@ -14,22 +14,29 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -91,9 +98,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -111,6 +122,7 @@ import com.amazonaws.services.chime.sdkdemo.session.REACTION_EMOJI
 import com.amazonaws.services.chime.sdkdemo.session.StageItem
 import com.amazonaws.services.chime.sdkdemo.session.StageLayout
 import com.amazonaws.services.chime.sdkdemo.ui.components.ButtonKind
+import com.amazonaws.services.chime.sdkdemo.ui.components.ComposableContent
 import com.amazonaws.services.chime.sdkdemo.ui.components.ComposableTinted
 import com.amazonaws.services.chime.sdkdemo.ui.components.DemoButton
 import com.amazonaws.services.chime.sdkdemo.ui.components.MenuEntry
@@ -139,6 +151,9 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
     var dockVisible by remember { mutableStateOf(true) }
     var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var inviteDismissed by remember { mutableStateOf(false) }
+    var dockHeight by remember { mutableStateOf(0.dp) }
+    // The panel to draw while the sheet slides away after `panel` became null; not state, so no recomposition.
+    val lastPanel = remember { arrayOfNulls<Panel>(1) }
     val context = LocalContext.current
     val touchExploration = remember { context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true }
 
@@ -167,12 +182,20 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
     val touch = { lastTouch = System.currentTimeMillis() }
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.bg)) {
         val compact = maxWidth < 600.dp
+        val screenHeight = maxHeight
+        val density = LocalDensity.current
+        val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+        val dockShown = dockVisible || panel != null
+        val overStageBottom = if (dockShown) dockHeight else navBottom
         Column(Modifier.fillMaxSize()) {
             if (!compact) Header(c, vm, onInfo = { sheet = Sheet.Details })
-            Box(Modifier.weight(1f).fillMaxWidth().then(if (compact) Modifier.statusBarsPadding() else Modifier.padding(horizontal = 6.dp))) {
+            Box(Modifier.weight(1f).fillMaxWidth().then(if (compact) Modifier else Modifier.padding(horizontal = 6.dp))) {
                 StageView(
                     c, config, compact,
                     onTileMenu = { sheet = Sheet.TileOptions(it) },
+                    insets = if (compact) PaddingValues(top = statusTop, bottom = overStageBottom) else PaddingValues(0.dp),
                     modifier = Modifier.fillMaxSize().testTag("stage").then(if (compact) Modifier else Modifier.clip(Radius.m))
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = if (dockVisible) Strings.hideControls else Strings.showControls) {
                             if (dockVisible) dockVisible = false else touch()
@@ -180,41 +203,50 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
                 )
                 if (compact) {
                     androidx.compose.animation.AnimatedVisibility(
-                        dockVisible && panel == null, Modifier.align(Alignment.TopStart).padding(start = 8.dp),
+                        dockVisible && panel == null, Modifier.align(Alignment.TopStart).padding(top = statusTop, start = 8.dp),
                         enter = fadeIn(tween(200)), exit = fadeOut(tween(200))
                     ) {
                         TitlePill(c) { sheet = Sheet.Details; touch() }
                     }
-                    Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.align(Alignment.TopEnd).padding(top = statusTop).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ConnectionPill(c)
                     }
                 }
                 val alone = c.participants.values.count { !it.isContent } <= 1
                 if (alone && !inviteDismissed && c.started) {
-                    InviteBanner(compact, Modifier.align(Alignment.TopCenter).padding(top = if (compact) 56.dp else 12.dp), onCopy = { vm.copyJoinLink(copy) }, onDismiss = { inviteDismissed = true })
+                    InviteBanner(compact, Modifier.align(Alignment.TopCenter).padding(top = if (compact) statusTop + 56.dp else 12.dp), onCopy = { vm.copyJoinLink(copy) }, onDismiss = { inviteDismissed = true })
                 }
                 FloatingReactions(c, Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.6f))
                 val captionsFresh = c.captionsVisible && captionsShown
                 if (captionsFresh) {
-                    CaptionsBar(c, config, onClick = { panel = Panel.Transcript }, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (compact && dockVisible) 84.dp else 12.dp, start = 8.dp, end = 8.dp))
+                    CaptionsBar(c, config, onClick = { panel = Panel.Transcript }, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (compact) overStageBottom + 12.dp else 12.dp, start = 8.dp, end = 8.dp))
                 }
-                if (panel != null) {
-                    Box(
-                        Modifier.fillMaxSize().then(if (compact) Modifier else Modifier.padding(8.dp)).background(colors.bgElevated, if (compact) RoundedCornerShape(0.dp) else Radius.l)
-                            .padding(bottom = if (compact) 72.dp else 0.dp)
-                    ) {
-                        when (panel) {
-                            Panel.People -> PeoplePanel(c, config) { panel = null }
-                            Panel.Chat -> ChatPanel(c) { panel = null }
-                            Panel.Transcript -> TranscriptPanel(c) { panel = null }
-                            Panel.Metrics -> MetricsPanel(c) { panel = null }
-                            null -> Unit
-                        }
+                if (panel != null) lastPanel[0] = panel
+                val panelContent: ComposableContent = {
+                    when (lastPanel[0]) {
+                        Panel.People -> PeoplePanel(c, config) { panel = null }
+                        Panel.Chat -> ChatPanel(c) { panel = null }
+                        Panel.Transcript -> TranscriptPanel(c) { panel = null }
+                        Panel.Metrics -> MetricsPanel(c) { panel = null }
+                        null -> Unit
                     }
                 }
                 if (compact) {
+                    // Bottom sheet over the lower two thirds, above the dock (or the keyboard while typing).
+                    val sheetBottom = maxOf(dockHeight, imeBottom)
+                    val sheetTop = (screenHeight / 3).coerceAtMost(screenHeight - sheetBottom - 240.dp).coerceAtLeast(statusTop + 8.dp)
                     androidx.compose.animation.AnimatedVisibility(
-                        dockVisible || panel != null, Modifier.align(Alignment.BottomCenter),
+                        panel != null, Modifier.align(Alignment.BottomCenter).padding(bottom = sheetBottom),
+                        enter = slideInVertically(tween(250)) { it }, exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(200))
+                    ) {
+                        PanelSheet(Modifier.height(screenHeight - sheetTop - sheetBottom), onClose = { panel = null }, content = panelContent)
+                    }
+                } else if (panel != null) {
+                    Box(Modifier.fillMaxSize().padding(8.dp).background(colors.bgElevated, Radius.l)) { panelContent() }
+                }
+                if (compact) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        dockShown, Modifier.align(Alignment.BottomCenter).onGloballyPositioned { dockHeight = with(density) { it.size.height.toDp() } },
                         enter = slideInVertically(tween(200)) { it }, exit = slideOutVertically(tween(200)) { it } + fadeOut()
                     ) {
                         Dock(c, vm, compact = true, panel, onPanel = { panel = if (panel == it) null else it; touch() }, onSheet = { sheet = it; touch() }, onLeave = { leaveDialog = false })
@@ -253,6 +285,32 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
             },
             dismissButton = { DemoButton(Strings.cancel, { leaveDialog = null }, kind = ButtonKind.Ghost, small = true) }
         )
+    }
+}
+
+@Composable
+private fun PanelSheet(modifier: Modifier, onClose: () -> Unit, content: ComposableContent) {
+    val colors = Demo.colors
+    val density = LocalDensity.current
+    var drag by remember { mutableStateOf(0f) }
+    Column(
+        modifier.fillMaxWidth().testTag("panelSheet")
+            .shadow(12.dp, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+            .background(colors.bgElevated, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+            .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(20.dp).pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragEnd = { if (drag > with(density) { 80.dp.toPx() }) onClose(); drag = 0f },
+                    onDragCancel = { drag = 0f }
+                ) { _, dy -> drag = (drag + dy).coerceAtLeast(0f) }
+            },
+            contentAlignment = Alignment.Center
+        ) {
+            Box(Modifier.size(width = 36.dp, height = 4.dp).background(colors.border, RoundedCornerShape(2.dp)))
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
     }
 }
 

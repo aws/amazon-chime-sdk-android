@@ -5,14 +5,18 @@
 
 package com.amazonaws.services.chime.sdkdemo.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,8 +45,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +64,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.metric.ObservableMetric
 import com.amazonaws.services.chime.sdkdemo.config.DemoConfig
 import com.amazonaws.services.chime.sdkdemo.config.Strings
 import com.amazonaws.services.chime.sdkdemo.config.regionName
@@ -60,11 +75,14 @@ import com.amazonaws.services.chime.sdkdemo.ui.components.Avatar
 import com.amazonaws.services.chime.sdkdemo.ui.components.ButtonKind
 import com.amazonaws.services.chime.sdkdemo.ui.components.DemoButton
 import com.amazonaws.services.chime.sdkdemo.ui.components.DemoTextField
+import com.amazonaws.services.chime.sdkdemo.ui.components.Segmented
 import com.amazonaws.services.chime.sdkdemo.ui.theme.Demo
+import com.amazonaws.services.chime.sdkdemo.ui.theme.Radius
 import com.amazonaws.services.chime.sdkdemo.ui.theme.SpeakerColors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToLong
 
 enum class Panel { People, Chat, Transcript, Metrics }
 
@@ -202,16 +220,106 @@ fun TranscriptPanel(c: MeetingController, onClose: () -> Unit) {
     }
 }
 
+private class ChartSeries(val label: String, val metric: ObservableMetric, val scale: Double = 1.0)
+
+private class ChartSpec(val title: String, val unit: String, val floor: Double, val series: List<ChartSeries>, val onlyWithData: Boolean = false)
+
+private val METRIC_TABS: List<Pair<String, List<ChartSpec>>> = listOf(
+    Strings.metricsNetwork to listOf(
+        ChartSpec(Strings.chartBandwidth, "kbps", 100.0, listOf(ChartSeries(Strings.seriesSend, ObservableMetric.videoAvailableSendBandwidth, 0.001), ChartSeries(Strings.seriesReceive, ObservableMetric.videoAvailableReceiveBandwidth, 0.001))),
+        ChartSpec(Strings.chartRoundTrip, "ms", 50.0, listOf(ChartSeries(Strings.seriesVideo, ObservableMetric.videoSendRttMs), ChartSeries(Strings.seriesAudio, ObservableMetric.audioRttMs)))
+    ),
+    Strings.metricsAudio to listOf(
+        ChartSpec(Strings.chartPacketLoss, "%", 2.0, listOf(ChartSeries(Strings.seriesSent, ObservableMetric.audioSendPacketLossPercent), ChartSeries(Strings.seriesReceived, ObservableMetric.audioReceivePacketLossPercent))),
+        ChartSpec(Strings.chartJitter, "ms", 20.0, listOf(ChartSeries(Strings.seriesSent, ObservableMetric.audioSendJitterMs), ChartSeries(Strings.seriesReceived, ObservableMetric.audioReceiveJitterMs)))
+    ),
+    Strings.metricsVideo to listOf(
+        ChartSpec(Strings.chartBitrate, "kbps", 100.0, listOf(ChartSeries(Strings.seriesSent, ObservableMetric.videoSendBitrate, 0.001), ChartSeries(Strings.seriesReceived, ObservableMetric.videoReceiveBitrate, 0.001))),
+        ChartSpec(Strings.chartFrameRate, "fps", 15.0, listOf(ChartSeries(Strings.seriesSent, ObservableMetric.videoSendFps)), onlyWithData = true),
+        ChartSpec(Strings.chartPacketLoss, "%", 2.0, listOf(ChartSeries(Strings.seriesSent, ObservableMetric.videoSendPacketLossPercent), ChartSeries(Strings.seriesReceived, ObservableMetric.videoReceivePacketLossPercent))),
+        ChartSpec(Strings.chartContentBitrate, "kbps", 100.0, listOf(ChartSeries(Strings.seriesSent, ObservableMetric.contentShareVideoSendBitrate, 0.001)), onlyWithData = true)
+    )
+)
+
+/** Smallest of 1, 2, 5 x 10^n at or above `value` (and the chart's floor). */
+private fun niceMax(value: Double, floor: Double): Double {
+    val target = maxOf(value, floor)
+    val magnitude = Math.pow(10.0, kotlin.math.floor(kotlin.math.log10(target)))
+    for (step in listOf(1.0, 2.0, 5.0, 10.0)) if (step * magnitude >= target) return step * magnitude
+    return 10 * magnitude
+}
+
+private fun chartNumber(value: Double): String =
+    if (value >= 100) value.roundToLong().toString() else ((value * 10).roundToLong() / 10.0).toString().removeSuffix(".0")
+
 @Composable
 fun MetricsPanel(c: MeetingController, onClose: () -> Unit) {
-    val colors = Demo.colors
+    var tab by remember { mutableStateOf(METRIC_TABS.first().first) }
     Column(Modifier.fillMaxSize()) {
         PanelHeader(Strings.mediaMetrics, Strings.closePanel(Strings.mediaMetrics), onClose = onClose)
-        LazyColumn(Modifier.fillMaxSize().padding(12.dp)) {
-            items(c.metrics.entries.sortedBy { it.key }, key = { it.key }) { (name, value) ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Text(name, Modifier.weight(1f), color = colors.textMuted, fontSize = 12.sp)
-                    Text(value, color = colors.text, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+        Segmented(METRIC_TABS.map { it.first to it.first }, tab, { tab = it }, Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp))
+        val specs = METRIC_TABS.first { it.first == tab }.second
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(specs, key = { it.title + it.unit + it.series.first().metric.name }) { ChartCard(c, it) }
+        }
+    }
+}
+
+@Composable
+private fun ChartCard(c: MeetingController, spec: ChartSpec) {
+    val colors = Demo.colors
+    c.metricsTick // read so the card redraws on every metrics callback
+    val samples = spec.series.map { series -> (c.metricHistory[series.metric] ?: ArrayDeque()).map { v -> v?.times(series.scale) } }
+    if (spec.onlyWithData && samples.all { list -> list.all { it == null } }) return
+    val all = samples.flatten().filterNotNull()
+    val max = niceMax(all.maxOrNull() ?: 0.0, spec.floor)
+    val latest = samples.map { it.lastOrNull() }
+    val seriesColors = listOf(colors.accent, colors.success, colors.warning)
+    val spoken = spec.series.mapIndexed { i, s -> "${s.label} ${latest[i]?.let(::chartNumber) ?: "–"}" }.joinToString(", ")
+    Column(
+        Modifier.fillMaxWidth().testTag("chart-${spec.title}")
+            .border(1.dp, colors.border, Radius.m).background(colors.bg, Radius.m)
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp)
+            .semantics(mergeDescendants = true) { contentDescription = "${spec.title}, ${spec.unit}: $spoken" }
+    ) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text("${spec.title} (${spec.unit})", color = colors.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(Strings.chartMax(chartNumber(max)), color = colors.textMuted, fontSize = 12.sp, style = TextStyle(fontFeatureSettings = "tnum"))
+        }
+        Spacer(Modifier.height(4.dp))
+        Canvas(Modifier.fillMaxWidth().height(64.dp)) {
+            val mid = size.height / 2
+            drawLine(colors.border, Offset(0f, mid), Offset(size.width, mid), strokeWidth = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
+            val step = size.width / (MeetingController.METRIC_SAMPLES - 1)
+            samples.forEachIndexed { index, values ->
+                val path = Path()
+                var drawing = false
+                val offset = MeetingController.METRIC_SAMPLES - values.size
+                values.forEachIndexed { i, v ->
+                    if (v == null) {
+                        drawing = false
+                    } else {
+                        val x = (offset + i) * step
+                        val y = size.height - (minOf(v, max) / max).toFloat() * size.height
+                        if (drawing) path.lineTo(x, y) else path.moveTo(x, y)
+                        drawing = true
+                    }
+                }
+                drawPath(path, seriesColors[index % seriesColors.size], style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            spec.series.forEachIndexed { index, series ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(width = 10.dp, height = 3.dp).background(seriesColors[index % seriesColors.size], RoundedCornerShape(2.dp)))
+                    Spacer(Modifier.size(5.dp))
+                    Text(series.label, color = colors.textMuted, fontSize = 12.sp)
+                    Spacer(Modifier.size(5.dp))
+                    Text(
+                        latest[index]?.let(::chartNumber) ?: "–", color = colors.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        style = TextStyle(fontFeatureSettings = "tnum"), modifier = Modifier.testTag("${series.metric.name} value")
+                    )
                 }
             }
         }

@@ -10,12 +10,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -56,12 +58,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -106,90 +109,95 @@ fun DevicesScreen(vm: DemoViewModel, c: MeetingController, hasMicPermission: Boo
     val config = vm.config
     var picker by remember { mutableStateOf<Picker?>(null) }
     val camera = c.camera
-    val previewMaxHeight = minOf(480, (LocalConfiguration.current.screenHeightDp * 0.45f).toInt()).dp
     Column(Modifier.fillMaxSize().background(colors.bg).statusBarsPadding()) {
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 920.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Text(Strings.readyToJoin, color = colors.text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-            Text(
-                buildAnnotatedString {
-                    append("Joining ")
-                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(c.title) }
-                    append(" as ")
-                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(config.name) }
-                    append(".")
-                },
-                color = colors.textMuted, fontSize = 14.sp
-            )
-            Box(
-                Modifier.align(Alignment.CenterHorizontally).heightIn(max = previewMaxHeight).aspectRatio(3f / 4f).clip(Radius.l).background(colors.tileBg),
-                contentAlignment = Alignment.Center
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            // When the screen is tall enough, the preview takes the height the four device rows leave; otherwise scroll.
+            val fits = maxHeight >= 600.dp
+            Column(
+                Modifier.fillMaxSize().then(if (fits) Modifier else Modifier.verticalScroll(rememberScrollState())).padding(16.dp).widthIn(max = 920.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                if (camera.isOn) {
-                    CameraPreview(camera, vm.eglCoreFactory, camera.isFrontFacing && config.bool("mirrorSelfView"), Modifier.fillMaxSize())
-                } else {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Filled.VideocamOff, null, Modifier.size(36.dp), tint = colors.tileFg)
-                        Text(if (camera.problem != null) Strings.cameraBlockedLabel else Strings.cameraIsOff, color = if (camera.problem != null) colors.warning else colors.tileFg, fontSize = 14.sp)
+                Text(
+                    buildAnnotatedString {
+                        append("Joining ")
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(c.title) }
+                        append(" as ")
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(config.name) }
+                        append(".")
+                    },
+                    color = colors.textMuted, fontSize = 14.sp
+                )
+                Box(if (fits) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.heightIn(max = 480.dp).aspectRatio(3f / 4f, matchHeightConstraintsFirst = true).clip(Radius.l).background(colors.tileBg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (camera.isOn) {
+                            CameraPreview(camera, vm.eglCoreFactory, camera.isFrontFacing && config.bool("mirrorSelfView"), Modifier.fillMaxSize())
+                        } else {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Filled.VideocamOff, null, Modifier.size(36.dp), tint = colors.tileFg)
+                                Text(if (camera.problem != null) Strings.cameraBlockedLabel else Strings.cameraIsOff, color = if (camera.problem != null) colors.warning else colors.tileFg, fontSize = 14.sp)
+                            }
+                        }
+                        Row(Modifier.align(Alignment.BottomCenter).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val micOn = !config.bool("joinMuted") && hasMicPermission
+                            PreviewToggle(
+                                if (micOn) Icons.Filled.Mic else Icons.Filled.MicOff,
+                                when {
+                                    !hasMicPermission -> Strings.microphoneBlockedLabel
+                                    micOn -> Strings.joinWithMicOn
+                                    else -> Strings.joinWithMicMuted
+                                },
+                                off = !micOn, problem = !hasMicPermission
+                            ) { if (hasMicPermission) vm.toggleMicAtJoin() else openAppSettings() }
+                            PreviewToggle(
+                                if (camera.isOn) Icons.Filled.Videocam else Icons.Filled.VideocamOff,
+                                when {
+                                    camera.problem != null -> Strings.cameraBlockedLabel
+                                    camera.isOn -> Strings.joinWithCameraOn
+                                    else -> Strings.joinWithCameraOff
+                                },
+                                off = !camera.isOn, problem = camera.problem != null, enabled = !c.videoDisabled
+                            ) { vm.toggleCameraAtJoin() }
+                            val effect = config.string("backgroundEffect")
+                            PreviewToggle(
+                                Icons.Filled.AutoAwesome,
+                                Strings.backgroundToggle(effectLabel(if (effect == "none") config.lastBackgroundEffect else effect)),
+                                accent = effect != "none"
+                            ) { vm.toggleBackgroundAtJoin() }
+                        }
                     }
                 }
-                Row(Modifier.align(Alignment.BottomCenter).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val micOn = !config.bool("joinMuted") && hasMicPermission
-                    PreviewToggle(
-                        if (micOn) Icons.Filled.Mic else Icons.Filled.MicOff,
-                        when {
-                            !hasMicPermission -> Strings.microphoneBlockedLabel
-                            micOn -> Strings.joinWithMicOn
-                            else -> Strings.joinWithMicMuted
-                        },
-                        off = !micOn, problem = !hasMicPermission
-                    ) { if (hasMicPermission) vm.toggleMicAtJoin() else openAppSettings() }
-                    PreviewToggle(
-                        if (camera.isOn) Icons.Filled.Videocam else Icons.Filled.VideocamOff,
-                        when {
-                            camera.problem != null -> Strings.cameraBlockedLabel
-                            camera.isOn -> Strings.joinWithCameraOn
-                            else -> Strings.joinWithCameraOff
-                        },
-                        off = !camera.isOn, problem = camera.problem != null, enabled = !c.videoDisabled
-                    ) { vm.toggleCameraAtJoin() }
-                    val effect = config.string("backgroundEffect")
-                    PreviewToggle(
-                        Icons.Filled.AutoAwesome,
-                        Strings.backgroundToggle(effectLabel(if (effect == "none") config.lastBackgroundEffect else effect)),
-                        accent = effect != "none"
-                    ) { vm.toggleBackgroundAtJoin() }
+                Column {
+                    FieldLabel(Strings.microphone)
+                    SelectButton(if (hasMicPermission) audioDeviceLabel(vm.chosenAudioDevice) else Strings.deviceSelectionUnavailable, Icons.Filled.Mic, tag = "pickerMicrophone") { picker = Picker.Microphone }
+                    if (!hasMicPermission) ProblemLine(Strings.deviceAccessOff("microphone"), Strings.openSettings, openAppSettings)
                 }
-            }
-            Column {
-                FieldLabel(Strings.microphone)
-                SelectButton(if (hasMicPermission) audioDeviceLabel(vm.chosenAudioDevice) else Strings.deviceSelectionUnavailable, Icons.Filled.Mic, tag = "pickerMicrophone") { picker = Picker.Microphone }
-                if (!hasMicPermission) ProblemLine(Strings.deviceAccessOff("microphone"), Strings.openSettings, openAppSettings)
-            }
-            Column {
-                FieldLabel(Strings.speaker)
-                SelectButton(audioDeviceLabel(vm.chosenAudioDevice ?: c.audioDevices.firstOrNull()), Icons.Filled.VolumeUp, tag = "pickerSpeaker") { picker = Picker.Speaker }
-            }
-            Column {
-                FieldLabel(Strings.camera)
-                SelectButton(cameraLabel(camera.device), Icons.Filled.Videocam, tag = "pickerCamera") { picker = Picker.Camera }
-                camera.problem?.let { ProblemLine(it, if (it == Strings.deviceAccessOff("camera")) Strings.openSettings else null, openAppSettings) }
-            }
-            Column {
-                FieldLabel(Strings.backgroundEffect)
-                SelectButton(effectLabel(config.string("backgroundEffect")), Icons.Filled.AutoAwesome, tag = "pickerBackground", trailing = Icons.Filled.ChevronRight) { vm.settingsTab = "video" }
+                Column {
+                    FieldLabel(Strings.speaker)
+                    SelectButton(audioDeviceLabel(vm.chosenAudioDevice ?: c.audioDevices.firstOrNull()), Icons.Filled.VolumeUp, tag = "pickerSpeaker") { picker = Picker.Speaker }
+                }
+                Column {
+                    FieldLabel(Strings.camera)
+                    SelectButton(cameraLabel(camera.device), Icons.Filled.Videocam, tag = "pickerCamera") { picker = Picker.Camera }
+                    camera.problem?.let { ProblemLine(it, if (it == Strings.deviceAccessOff("camera")) Strings.openSettings else null, openAppSettings) }
+                }
+                Column {
+                    FieldLabel(Strings.backgroundEffect)
+                    SelectButton(effectLabel(config.string("backgroundEffect")), Icons.Filled.AutoAwesome, tag = "pickerBackground", trailing = Icons.Filled.ChevronRight) { vm.settingsTab = "video" }
+                }
             }
         }
         Column(Modifier.fillMaxWidth().background(colors.bg).navigationBarsPadding()) {
             HorizontalDivider(color = colors.border)
-            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { vm.connectionStatus?.let { ConnectionLine(it) } }
+                Spacer(Modifier.size(8.dp))
                 DemoButton(Strings.back, { vm.backToJoin() }, kind = ButtonKind.Ghost)
                 Spacer(Modifier.size(8.dp))
                 DemoButton(Strings.joinNow, { vm.joinNow() }, kind = ButtonKind.Primary, large = true, tag = "buttonJoin")
             }
-            vm.connectionStatus?.let { ConnectionLine(it) }
         }
     }
     picker?.let { which ->
@@ -295,13 +303,13 @@ private fun ConnectionLine(status: ConnectionStatus) {
             }
         }
     }
-    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.semantics(mergeDescendants = true) {}.testTag("textConnectionStatus"), verticalAlignment = Alignment.CenterVertically) {
         if (icon == null) {
             CircularProgressIndicator(Modifier.size(10.dp), color = tint, strokeWidth = 2.dp)
         } else {
             Icon(icon, null, Modifier.size(14.dp), tint = tint)
         }
         Spacer(Modifier.size(6.dp))
-        Text(text, color = tint, fontSize = 12.sp, modifier = Modifier.clickable(enabled = false) {})
+        Text(text, color = tint, fontSize = 12.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

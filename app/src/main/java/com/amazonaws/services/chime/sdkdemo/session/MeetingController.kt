@@ -116,6 +116,11 @@ class MeetingController(
     val floatingReactions = mutableStateListOf<FloatingReaction>()
     val metrics = mutableStateMapOf<String, String>()
 
+    /** The last [METRIC_SAMPLES] values of every metric, one per metrics callback, null where a callback had none. */
+    val metricHistory = HashMap<ObservableMetric, ArrayDeque<Double?>>()
+    var metricsTick by mutableIntStateOf(0)
+        private set
+
     var started by mutableStateOf(false)
         private set
     var startedAtMs by mutableLongStateOf(0L)
@@ -823,6 +828,12 @@ class MeetingController(
             metrics.forEach { (metric, value) ->
                 this.metrics[metric.name] = if (value is Double) String.format(java.util.Locale.US, "%.1f", value) else value.toString()
             }
+            ObservableMetric.values().forEach { metric ->
+                val samples = metricHistory.getOrPut(metric) { ArrayDeque() }
+                samples.addLast((metrics[metric] as? Number)?.toDouble()?.takeIf { it.isFinite() })
+                if (samples.size > METRIC_SAMPLES) samples.removeFirst()
+            }
+            metricsTick++
         }
     }
 
@@ -841,6 +852,7 @@ class MeetingController(
         const val REACTION_TOPIC = "reaction"
         private const val CHAT_LIFETIME_MS = 300_000
         private const val MAX_DATA_MESSAGE_BYTES = 2048
+        const val METRIC_SAMPLES = 60
         private const val REACTION_LIFETIME_MS = 10_000
         private const val SPEAKING_HANG_MS = 800L
         private const val SPEAKER_HOLD_MS = 2000L

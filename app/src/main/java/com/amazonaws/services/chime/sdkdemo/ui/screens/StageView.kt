@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -66,7 +68,14 @@ import com.amazonaws.services.chime.sdkdemo.ui.theme.Demo
 
 /** The video area: featured tile, side tiles, your floating tile in a 1:1 call, or an even grid. */
 @Composable
-fun StageView(c: MeetingController, config: DemoConfig, compact: Boolean, onTileMenu: (StageItem) -> Unit, modifier: Modifier = Modifier) {
+fun StageView(
+    c: MeetingController,
+    config: DemoConfig,
+    compact: Boolean,
+    onTileMenu: (StageItem) -> Unit,
+    modifier: Modifier = Modifier,
+    insets: PaddingValues = PaddingValues(0.dp)
+) {
     val colors = Demo.colors
     val model = Stage.model(c)
     val gap = if (compact) 2.dp else 4.dp
@@ -74,21 +83,22 @@ fun StageView(c: MeetingController, config: DemoConfig, compact: Boolean, onTile
     Box(modifier.background(colors.bgSunken)) {
         when (model.shape) {
             StageShape.Empty -> EmptyStage()
-            StageShape.Alone -> Tile(c, config, model.featured!!, Modifier.fillMaxSize(), shape, featured = true, onTileMenu = onTileMenu)
+            StageShape.Alone -> Tile(c, config, model.featured!!, Modifier.fillMaxSize(), shape, featured = true, onTileMenu = onTileMenu, overlayPadding = insets)
             StageShape.Pip -> BoxWithConstraints(Modifier.fillMaxSize()) {
-                Tile(c, config, model.featured!!, Modifier.fillMaxSize(), shape, featured = true, onTileMenu = onTileMenu)
+                Tile(c, config, model.featured!!, Modifier.fillMaxSize(), shape, featured = true, onTileMenu = onTileMenu, overlayPadding = insets)
                 val width: Dp = (maxWidth * 0.3f).coerceIn(120.dp, 280.dp)
                 Tile(
                     c, config, model.self!!,
-                    Modifier.align(Alignment.BottomEnd).padding(10.dp).width(width).aspectRatio(if (maxHeight > maxWidth) 3f / 4f else 16f / 9f),
+                    Modifier.align(Alignment.BottomEnd).padding(insets).padding(10.dp).width(width).aspectRatio(if (maxHeight > maxWidth) 3f / 4f else 16f / 9f),
                     androidx.compose.foundation.shape.RoundedCornerShape(6.dp), onTileMenu = onTileMenu
                 )
             }
             StageShape.Featured -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
-                Tile(c, config, model.featured!!, Modifier.fillMaxWidth().weight(3f), shape, featured = true, onTileMenu = onTileMenu)
+                val top = PaddingValues(top = insets.calculateTopPadding())
+                Tile(c, config, model.featured!!, Modifier.fillMaxWidth().weight(3f), shape, featured = true, onTileMenu = onTileMenu, overlayPadding = top)
                 val side = model.others + listOfNotNull(model.self)
                 LazyVerticalGrid(
-                    GridCells.Adaptive(120.dp), Modifier.fillMaxWidth().weight(1.4f),
+                    GridCells.Adaptive(120.dp), Modifier.fillMaxWidth().weight(1.4f).padding(bottom = insets.calculateBottomPadding()),
                     horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)
                 ) {
                     items(side, key = { it.key }) { Tile(c, config, it, Modifier.fillMaxWidth().heightIn(min = 96.dp).aspectRatio(4f / 3f), shape, onTileMenu = onTileMenu) }
@@ -101,12 +111,20 @@ fun StageView(c: MeetingController, config: DemoConfig, compact: Boolean, onTile
                 val rows = (all.size + cols - 1) / cols
                 val cellHeight = maxOf(if (portrait) 140.dp else 96.dp, (maxHeight - gap * (rows - 1)) / rows)
                 LazyVerticalGrid(GridCells.Fixed(cols), Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)) {
-                    items(all, key = { it.key }) { Tile(c, config, it, Modifier.fillMaxWidth().height(cellHeight), shape, onTileMenu = onTileMenu) }
+                    itemsIndexed(all, key = { _, item -> item.key }) { index, item ->
+                        // Tiles along the top and bottom edges keep their labels and menu clear of the bars.
+                        val row = index / cols
+                        val edge = PaddingValues(
+                            top = if (row == 0) insets.calculateTopPadding() else 0.dp,
+                            bottom = if (row == rows - 1) insets.calculateBottomPadding() else 0.dp
+                        )
+                        Tile(c, config, item, Modifier.fillMaxWidth().height(cellHeight), shape, onTileMenu = onTileMenu, overlayPadding = edge)
+                    }
                 }
             }
         }
-        if (model.hasPrevious) PageArrow(Icons.Filled.ChevronLeft, "Previous page of videos", Modifier.align(Alignment.CenterStart)) { c.page = model.page - 1; c.updateSubscriptions() }
-        if (model.hasNext) PageArrow(Icons.Filled.ChevronRight, "Next page of videos", Modifier.align(Alignment.CenterEnd)) { c.page = model.page + 1; c.updateSubscriptions() }
+        if (model.hasPrevious) PageArrow(Icons.Filled.ChevronLeft, "Previous page of videos", Modifier.align(Alignment.CenterStart).padding(insets)) { c.page = model.page - 1; c.updateSubscriptions() }
+        if (model.hasNext) PageArrow(Icons.Filled.ChevronRight, "Next page of videos", Modifier.align(Alignment.CenterEnd).padding(insets)) { c.page = model.page + 1; c.updateSubscriptions() }
     }
 }
 
@@ -136,7 +154,8 @@ fun Tile(
     modifier: Modifier,
     shape: androidx.compose.ui.graphics.Shape,
     featured: Boolean = false,
-    onTileMenu: (StageItem) -> Unit
+    onTileMenu: (StageItem) -> Unit,
+    overlayPadding: PaddingValues = PaddingValues(0.dp)
 ) {
     val colors = Demo.colors
     val participant = c.participants[item.attendeeId] ?: c.participants[item.attendeeId.substringBefore("#")]
@@ -174,43 +193,45 @@ fun Tile(
                 }
             }
         }
-        Row(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, colors.mediaScrim)))
-                .padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            if (!isContent && participant != null) {
-                if (participant.muted || (isLocal && c.muted)) StatusIcon(Icons.Filled.MicOff, Strings.muted)
-                if (participant.handRaised) StatusIcon(Icons.Filled.PanTool, Strings.handRaisedLabel)
-                if (c.pinned == item.attendeeId) StatusIcon(Icons.Filled.PushPin, Strings.pinToStage)
-                if (participant.signal == 0) StatusIcon(Icons.Filled.WifiOff, Strings.connectionLost) else if (participant.signal < 100) StatusIcon(Icons.Filled.NetworkWifi1Bar, Strings.weakConnectionShort)
-            }
-            if (item is StageItem.Video && item.tile.pauseState != VideoPauseState.Unpaused) {
+        Box(Modifier.fillMaxSize().padding(overlayPadding)) {
+            Row(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, colors.mediaScrim)))
+                    .padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    if (item.tile.pauseState == VideoPauseState.PausedForPoorConnection) Strings.pausedLowBandwidth else Strings.paused,
-                    color = colors.warning, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp)
+                    name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (!isContent && participant != null) {
+                    if (participant.muted || (isLocal && c.muted)) StatusIcon(Icons.Filled.MicOff, Strings.muted)
+                    if (participant.handRaised) StatusIcon(Icons.Filled.PanTool, Strings.handRaisedLabel)
+                    if (c.pinned == item.attendeeId) StatusIcon(Icons.Filled.PushPin, Strings.pinToStage)
+                    if (participant.signal == 0) StatusIcon(Icons.Filled.WifiOff, Strings.connectionLost) else if (participant.signal < 100) StatusIcon(Icons.Filled.NetworkWifi1Bar, Strings.weakConnectionShort)
+                }
+                if (item is StageItem.Video && item.tile.pauseState != VideoPauseState.Unpaused) {
+                    Text(
+                        if (item.tile.pauseState == VideoPauseState.PausedForPoorConnection) Strings.pausedLowBandwidth else Strings.paused,
+                        color = colors.warning, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp)
+                    )
+                }
+            }
+            participant?.reaction?.let { Text(it, fontSize = 28.sp, modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 44.dp)) }
+            if (config.bool("developerMode")) {
+                Text(
+                    item.attendeeId, style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = Color.White.copy(alpha = 0.7f)),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.TopStart).padding(start = 6.dp, top = 6.dp, end = 52.dp)
                 )
             }
-        }
-        participant?.reaction?.let { Text(it, fontSize = 28.sp, modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 44.dp)) }
-        if (config.bool("developerMode")) {
-            Text(
-                item.attendeeId, style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = Color.White.copy(alpha = 0.7f)),
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.TopStart).padding(start = 6.dp, top = 6.dp, end = 52.dp)
-            )
-        }
-        if (item is StageItem.Video) {
-            Box(
-                Modifier.align(Alignment.TopEnd).size(48.dp).clickable { onTileMenu(item) }.semantics { contentDescription = Strings.videoTileOptions },
-                contentAlignment = Alignment.Center
-            ) {
-                Box(Modifier.size(32.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(colors.mediaScrim), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.MoreVert, null, Modifier.size(18.dp), tint = Color.White)
+            if (item is StageItem.Video) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).size(48.dp).clickable { onTileMenu(item) }.semantics { contentDescription = Strings.videoTileOptions },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(Modifier.size(32.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(colors.mediaScrim), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.MoreVert, null, Modifier.size(18.dp), tint = Color.White)
+                    }
                 }
             }
         }
