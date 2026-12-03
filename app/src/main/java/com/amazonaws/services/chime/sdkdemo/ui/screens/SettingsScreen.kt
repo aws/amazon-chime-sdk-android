@@ -5,6 +5,9 @@
 
 package com.amazonaws.services.chime.sdkdemo.ui.screens
 
+import android.os.Build
+import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,6 +39,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -57,6 +62,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import com.amazonaws.services.chime.sdkdemo.R
 import com.amazonaws.services.chime.sdkdemo.app.DemoViewModel
 import com.amazonaws.services.chime.sdkdemo.config.Applies
@@ -102,6 +109,7 @@ fun SettingsScreen(vm: DemoViewModel, inMeeting: Boolean, copy: (String) -> Unit
     val groups = Group.values().filter { it != Group.Hidden && (it == Group.General || OPTIONS.any { o -> o.group == it && visible(o) } || it == Group.Video) }
 
     Dialog(onDismissRequest = { vm.settingsTab = null }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        FullScreenDialogWindow(colors.isDark)
         Column(Modifier.fillMaxSize().exposeTestTags().background(colors.bgElevated).safeDrawingPadding().imePadding()) {
             Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(Strings.settingsTitle, color = colors.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -156,6 +164,25 @@ fun SettingsScreen(vm: DemoViewModel, inMeeting: Boolean, copy: (String) -> Unit
                 Spacer(Modifier.size(8.dp))
                 DemoButton(Strings.done, { vm.settingsTab = null }, kind = ButtonKind.Primary, small = true, tag = "buttonSettingsDone")
             }
+        }
+    }
+}
+
+// From API 35 the dialog content is measured to a screen height that includes the system bars, while the
+// dialog window sits between them, so the window is made to cover the whole screen there.
+@Composable
+private fun FullScreenDialogWindow(dark: Boolean) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return
+    SideEffect {
+        window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        window.attributes = window.attributes.apply {
+            fitInsetsTypes = 0
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
         }
     }
 }
