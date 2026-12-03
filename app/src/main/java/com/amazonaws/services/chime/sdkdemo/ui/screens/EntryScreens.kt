@@ -191,7 +191,8 @@ fun JoinScreen(vm: DemoViewModel) {
 @Composable
 private fun StatusSlot(content: ComposableBoxContent) {
     val textHeight = with(LocalDensity.current) { (STATUS_LINE_HEIGHT * 2).toDp() }
-    Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(textHeight + 16.dp), contentAlignment = Alignment.CenterStart, content = content)
+    // The margin covers font padding above and below the lines, so the second line is never cut.
+    Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(textHeight + 20.dp), contentAlignment = Alignment.CenterStart, content = content)
 }
 
 @Composable
@@ -201,7 +202,7 @@ fun StatusBox(text: String, tint: androidx.compose.ui.graphics.Color, dot: Boole
             .fillMaxSize()
             .background(tint.copy(alpha = 0.12f), Radius.m)
             .border(1.dp, tint.copy(alpha = 0.45f), Radius.m)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (dot) {
