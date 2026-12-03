@@ -40,11 +40,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,6 +58,7 @@ import com.amazonaws.services.chime.sdkdemo.config.regionName
 import com.amazonaws.services.chime.sdkdemo.session.LeftReason
 import com.amazonaws.services.chime.sdkdemo.ui.components.ButtonKind
 import com.amazonaws.services.chime.sdkdemo.ui.components.Card
+import com.amazonaws.services.chime.sdkdemo.ui.components.ComposableBoxContent
 import com.amazonaws.services.chime.sdkdemo.ui.components.ComposableContent
 import com.amazonaws.services.chime.sdkdemo.ui.components.DemoButton
 import com.amazonaws.services.chime.sdkdemo.ui.components.DemoTextField
@@ -112,10 +115,15 @@ fun JoinScreen(vm: DemoViewModel) {
                             config.meeting, { vm.onMeetingChanged(it) }, placeholder = Strings.meetingPlaceholder, tag = "editMeetingId", label = Strings.meetingTitleOrId,
                             autoCorrect = false
                         )
-                        when {
-                            exists -> StatusBox(Strings.meetingExists(regionName(lookup?.mediaRegion ?: "")), colors.success, dot = true)
-                            isNew && vm.meetingFromLink -> StatusBox(Strings.meetingNotRunning, colors.warning)
-                            isNew -> Text(Strings.meetingNew, color = colors.textMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+                        // One fixed-height slot for every lookup state, so the fields and Continue below never move.
+                        if (config.meeting.isNotBlank()) {
+                            StatusSlot {
+                                when {
+                                    exists -> StatusBox(Strings.meetingExists(regionName(lookup?.mediaRegion ?: "")), colors.success, dot = true)
+                                    isNew && vm.meetingFromLink -> StatusBox(Strings.meetingNotRunning, colors.warning)
+                                    isNew -> Text(Strings.meetingNew, color = colors.textMuted, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
                         }
                     }
                     Column {
@@ -166,12 +174,18 @@ fun JoinScreen(vm: DemoViewModel) {
     }
 }
 
+/** Room for two lines of [StatusBox] text, whatever is shown in it. */
+@Composable
+private fun StatusSlot(content: ComposableBoxContent) {
+    val textHeight = with(LocalDensity.current) { (STATUS_LINE_HEIGHT * 2).toDp() }
+    Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(textHeight + 16.dp), contentAlignment = Alignment.CenterStart, content = content)
+}
+
 @Composable
 fun StatusBox(text: String, tint: androidx.compose.ui.graphics.Color, dot: Boolean = false) {
     Row(
         Modifier
-            .padding(top = 8.dp)
-            .fillMaxWidth()
+            .fillMaxSize()
             .background(tint.copy(alpha = 0.12f), Radius.m)
             .border(1.dp, tint.copy(alpha = 0.45f), Radius.m)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -181,7 +195,7 @@ fun StatusBox(text: String, tint: androidx.compose.ui.graphics.Color, dot: Boole
             Box(Modifier.size(8.dp).background(tint, CircleShape))
             Spacer(Modifier.size(8.dp))
         }
-        Text(text, color = Demo.colors.text, fontSize = 13.sp)
+        Text(text, color = Demo.colors.text, fontSize = 13.sp, lineHeight = STATUS_LINE_HEIGHT, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -270,3 +284,5 @@ fun FailedScreen(vm: DemoViewModel, joinStage: Boolean, message: String) {
 
 /** The join card and the version line without the region field, about where the card sits on most phones. */
 private val JOIN_CARD_HEIGHT = 380.dp
+
+private val STATUS_LINE_HEIGHT = 18.sp
