@@ -5,12 +5,12 @@
 
 package com.amazonaws.services.chime.sdkdemo.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amazonaws.services.chime.sdk.meetings.utils.Versioning
@@ -67,13 +68,21 @@ import com.amazonaws.services.chime.sdkdemo.ui.components.rememberHaptics
 import com.amazonaws.services.chime.sdkdemo.ui.theme.Demo
 import com.amazonaws.services.chime.sdkdemo.ui.theme.Radius
 
+/**
+ * Centres [content] on the screen. With [anchorHeight] the top edge is placed where content of that height would be
+ * centred instead, so content that grows or shrinks at the bottom does not move what is above it.
+ */
 @Composable
-fun CenteredFlow(content: ComposableContent) {
-    Box(
-        Modifier.fillMaxSize().background(Demo.colors.bg).safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(Modifier.widthIn(max = 420.dp).fillMaxWidth()) { content() }
+fun CenteredFlow(anchorHeight: Dp = Dp.Unspecified, content: ComposableContent) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Demo.colors.bg).safeDrawingPadding().imePadding()) {
+        val anchored = anchorHeight != Dp.Unspecified
+        val top = if (anchored) ((maxHeight - anchorHeight) / 2).coerceAtLeast(0.dp) else 0.dp
+        Box(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).padding(top = top),
+            contentAlignment = if (anchored) Alignment.TopCenter else Alignment.Center
+        ) {
+            Box(Modifier.widthIn(max = 420.dp).fillMaxWidth()) { content() }
+        }
     }
 }
 
@@ -91,7 +100,8 @@ fun JoinScreen(vm: DemoViewModel) {
     val lookup = vm.lookup
     val exists = lookup?.exists == true
     val isNew = config.meeting.isNotBlank() && lookup != null && !exists
-    CenteredFlow {
+    // Anchored, so the region field appearing below Continue does not move the card.
+    CenteredFlow(anchorHeight = JOIN_CARD_HEIGHT) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Card {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -115,12 +125,6 @@ fun JoinScreen(vm: DemoViewModel) {
                             imeAction = ImeAction.Go, onDone = { vm.continueFromJoin() }, autoCorrect = false, capitalization = KeyboardCapitalization.Words
                         )
                     }
-                    AnimatedVisibility(isNew) {
-                        Column {
-                            FieldLabel(Strings.mediaRegion)
-                            SelectButton(regionName(config.region)) { regionPicker = true }
-                        }
-                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         DemoButton(
                             if (isNew) Strings.startMeeting else Strings.continueLabel,
@@ -133,6 +137,12 @@ fun JoinScreen(vm: DemoViewModel) {
                         Spacer(Modifier.size(8.dp))
                         OutlinedIconButton(onClick = { vm.settingsTab = "general" }, modifier = Modifier.size(48.dp).testTag("buttonSettings"), shape = Radius.m) {
                             Icon(Icons.Filled.Settings, Strings.settingsTitle, tint = colors.text)
+                        }
+                    }
+                    if (isNew) {
+                        Column {
+                            FieldLabel(Strings.mediaRegion)
+                            SelectButton(regionName(config.region)) { regionPicker = true }
                         }
                     }
                     if (vm.joining) IndeterminateProgress()
@@ -257,3 +267,6 @@ fun FailedScreen(vm: DemoViewModel, joinStage: Boolean, message: String) {
         }
     }
 }
+
+/** The join card and the version line without the region field, about where the card sits on most phones. */
+private val JOIN_CARD_HEIGHT = 380.dp
