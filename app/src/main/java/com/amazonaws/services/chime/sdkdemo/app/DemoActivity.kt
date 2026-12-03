@@ -321,6 +321,11 @@ class DemoActivity : ComponentActivity() {
         vm.controller?.onAppStarted()
     }
 
+    override fun onPause() {
+        vm.controller?.onAppPaused()
+        super.onPause()
+    }
+
     // Picture in picture only pauses the activity, so the camera keeps running there.
     override fun onStop() {
         if (!isChangingConfigurations) vm.controller?.onAppStopped()
@@ -329,6 +334,7 @@ class DemoActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        vm.controller?.onAppResumed()
         if (supportsPip()) setPictureInPictureParams(pipParams())
     }
 

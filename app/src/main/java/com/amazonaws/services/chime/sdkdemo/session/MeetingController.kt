@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -199,19 +200,20 @@ class MeetingController(
     private val speakingUntil = mutableMapOf<String, Long>()
     private var speakerCandidate: String? = null
     private var speakerCandidateSinceMs = 0L
-    private var backgrounded = false
-    private var resumeSending = false
-    private var resumePreview = false
+    private var appStarted = true
+    private var appResumed = true
+
+    // The camera is chosen on (sending, or the device-page preview) but not running, because the app is in the
+    // background or the OS took the camera away; it starts again when the app comes back.
+    private var videoSuspended = false
+    private var previewSuspended = false
+    private var failureCheck: Runnable? = null
+    private var restoredAtMs = 0L
+    private var restoreRetried = false
 
     init {
         camera.onSourceChanged = { source -> if (sendingVideo) audioVideo.startLocalVideo(source) }
-        camera.onFailed = {
-            if (sendingVideo) {
-                audioVideo.stopLocalVideo()
-                sendingVideo = false
-                if (backgrounded) resumeSending = true else camera.problem?.let { toasts.show(it, 6000) }
-            }
-        }
+        camera.onFailed = { onCameraFailed() }
         audioVideo.addAudioVideoObserver(this)
         audioVideo.addRealtimeObserver(this)
         audioVideo.addVideoTileObserver(this)
@@ -299,7 +301,12 @@ class MeetingController(
             // Listen-only sends muted packets whatever the mute call returns.
             if (!micAvailable) muted = true
             if (startCameraOnJoin && !isReplica) {
-                if (backgrounded) resumeSending = true else startVideo()
+                if (appStarted) {
+                    startVideo()
+                } else {
+                    sendingVideo = true
+                    videoSuspended = true
+                }
             }
         }
         if (micAvailable && config.bool("noiseSuppression") && !audioVideo.realtimeSetVoiceFocusEnabled(true)) {
@@ -324,7 +331,10 @@ class MeetingController(
             sessionStatus.statusCode == MeetingSessionStatusCode.AudioJoinedFromAnotherDevice -> LeftReason.Removed
             else -> LeftReason.Disconnected
         }
-        cameraOnAtLeave = sendingVideo || resumeSending
+        cameraOnAtLeave = sendingVideo
+        failureCheck?.let(main::removeCallbacks)
+        videoSuspended = false
+        previewSuspended = false
         stopScreenShare()
         camera.stop()
         sendingVideo = false
@@ -387,29 +397,77 @@ class MeetingController(
 
     // The app in the background
 
-    /** The OS takes the camera from a stopped app, so it stops with the activity and comes back when it starts again. */
+    /** The OS takes the camera from an app that is not visible, so the camera stops with the activity and keeps the choice. */
     fun onAppStopped() {
-        if (backgrounded) return
-        backgrounded = true
+        appStarted = false
+        restoreRetried = false
         if (sendingVideo) {
-            resumeSending = true
-            stopVideo()
+            suspendVideo()
         } else if (camera.isOn) {
-            resumePreview = true
+            previewSuspended = true
             camera.stop()
         }
     }
 
     fun onAppStarted() {
-        if (!backgrounded) return
-        backgrounded = false
-        if (resumeSending) {
+        appStarted = true
+        restoreCamera()
+    }
+
+    /** Picture in picture also pauses the activity; the camera keeps running there because the app is still visible. */
+    fun onAppPaused() {
+        appResumed = false
+    }
+
+    fun onAppResumed() {
+        appResumed = true
+        restoreCamera()
+    }
+
+    private fun suspendVideo() {
+        if (!sendingVideo || videoSuspended) return
+        videoSuspended = true
+        audioVideo.stopLocalVideo()
+        camera.stop()
+    }
+
+    private fun restoreCamera() {
+        if (!appStarted) return
+        val video = videoSuspended
+        val preview = previewSuspended
+        videoSuspended = false
+        previewSuspended = false
+        if (video || preview) restoredAtMs = SystemClock.elapsedRealtime()
+        if (video) {
+            sendingVideo = false
             if (started) startVideo()
-        } else if (resumePreview) {
+        } else if (preview) {
             camera.start()
         }
-        resumeSending = false
-        resumePreview = false
+    }
+
+    // The OS can take the camera (error 3) a moment before the activity hears it is leaving the foreground, so a
+    // failure keeps the choice at first and only turns the camera off if the app is still in the foreground after a grace period.
+    private fun onCameraFailed() {
+        if (sendingVideo) suspendVideo() else previewSuspended = true
+        failureCheck?.let(main::removeCallbacks)
+        failureCheck = Runnable {
+            failureCheck = null
+            if (!appResumed) return@Runnable
+            // Just after the app comes back the OS can still refuse the camera once, so a restore gets one retry.
+            if (!restoreRetried && SystemClock.elapsedRealtime() - restoredAtMs < RESTORE_RETRY_WINDOW_MS) {
+                restoreRetried = true
+                restoreCamera()
+                return@Runnable
+            }
+            val wasSending = videoSuspended
+            videoSuspended = false
+            previewSuspended = false
+            if (wasSending) {
+                sendingVideo = false
+                camera.problem?.let { toasts.show(it, 6000) }
+            }
+        }.also { main.postDelayed(it, CAMERA_FAILURE_GRACE_MS) }
     }
 
     // Mute, camera, devices
@@ -441,6 +499,7 @@ class MeetingController(
         audioVideo.stopLocalVideo()
         camera.stop()
         sendingVideo = false
+        videoSuspended = false
     }
 
     fun toggleVideo() = if (sendingVideo) stopVideo() else startVideo()
@@ -905,6 +964,8 @@ class MeetingController(
 
     companion object {
         const val TAG = "MeetingController"
+        private const val CAMERA_FAILURE_GRACE_MS = 2000L
+        private const val RESTORE_RETRY_WINDOW_MS = 5000L
         const val CHAT_TOPIC = "chat"
         const val REACTION_TOPIC = "reaction"
         private const val CHAT_LIFETIME_MS = 300_000
