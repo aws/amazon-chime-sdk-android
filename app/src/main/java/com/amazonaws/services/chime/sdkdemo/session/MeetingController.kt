@@ -136,8 +136,6 @@ class MeetingController(
         private set
     var sharing by mutableStateOf(false)
         private set
-    var sharePaused by mutableStateOf(false)
-        private set
     var connection by mutableStateOf(Connection.Good)
         private set
     var leftReason by mutableStateOf<LeftReason?>(null)
@@ -732,7 +730,6 @@ class MeetingController(
         manager.stop(isBound = true)
         manager.release()
         sharing = false
-        sharePaused = false
     }
 
     override fun onContentShareStarted() = ui {
