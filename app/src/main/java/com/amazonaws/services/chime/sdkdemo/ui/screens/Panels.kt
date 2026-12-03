@@ -27,8 +27,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -460,7 +462,7 @@ private fun ChartCard(c: MeetingController, spec: ChartSpec) {
 @Composable
 fun MeetingDetails(c: MeetingController, config: DemoConfig, onCopy: () -> Unit, onShare: () -> Unit) {
     val colors = Demo.colors
-    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(Strings.meetingDetails, color = colors.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         DetailRow(Strings.title, c.title)
         val region = c.joinInfo.mediaRegion
