@@ -5,6 +5,7 @@
 
 package com.amazonaws.services.chime.sdkdemo.ui.screens
 
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,7 +41,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -50,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.amazonaws.services.chime.sdk.meetings.utils.Versioning
 import com.amazonaws.services.chime.sdkdemo.app.DemoViewModel
 import com.amazonaws.services.chime.sdkdemo.config.REGIONS
@@ -103,6 +108,14 @@ fun JoinScreen(vm: DemoViewModel) {
     val lookup = vm.lookup
     val exists = lookup?.exists == true
     val isNew = config.meeting.isNotBlank() && lookup != null && !exists
+    // Out of touch mode the window focuses the first field on launch, which opens the keyboard; there only a tap or a
+    // key press may focus a field. Touch mode and TalkBack are never gated.
+    val view = LocalView.current
+    val context = LocalContext.current
+    val accessibility = remember { ContextCompat.getSystemService(context, AccessibilityManager::class.java) }
+    val noInitialFocus = Modifier.focusProperties {
+        canFocus = view.isInTouchMode || vm.userInteracted || accessibility?.isTouchExplorationEnabled == true
+    }
     // Anchored, so the region field appearing below Continue does not move the card.
     CenteredFlow(anchorHeight = JOIN_CARD_HEIGHT) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -112,8 +125,8 @@ fun JoinScreen(vm: DemoViewModel) {
                     Column {
                         FieldLabel(Strings.meetingTitleOrId)
                         DemoTextField(
-                            config.meeting, { vm.onMeetingChanged(it) }, placeholder = Strings.meetingPlaceholder, tag = "editMeetingId", label = Strings.meetingTitleOrId,
-                            autoCorrect = false
+                            config.meeting, { vm.onMeetingChanged(it) }, noInitialFocus, placeholder = Strings.meetingPlaceholder, tag = "editMeetingId",
+                            label = Strings.meetingTitleOrId, autoCorrect = false
                         )
                         // One fixed-height slot for every lookup state, so the fields and Continue below never move.
                         if (config.meeting.isNotBlank()) {
@@ -129,7 +142,7 @@ fun JoinScreen(vm: DemoViewModel) {
                     Column {
                         FieldLabel(Strings.yourName)
                         DemoTextField(
-                            config.name, { if (it.length <= 55) config.name = it }, placeholder = Strings.namePlaceholder, tag = "editName", label = Strings.yourName,
+                            config.name, { if (it.length <= 55) config.name = it }, noInitialFocus, placeholder = Strings.namePlaceholder, tag = "editName", label = Strings.yourName,
                             imeAction = ImeAction.Go, onDone = { vm.continueFromJoin() }, autoCorrect = false, capitalization = KeyboardCapitalization.Words
                         )
                     }

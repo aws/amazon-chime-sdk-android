@@ -78,6 +78,9 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
     var chosenAudioDevice by mutableStateOf<MediaDevice?>(null)
     var inPictureInPicture by mutableStateOf(false)
 
+    /** Set on the first touch or key press; out of touch mode the join fields refuse focus until then. */
+    var userInteracted = false
+
     /** Counts requests to close the meeting's sheets and dialogs, which cannot show in picture in picture. */
     var overlayCloses by mutableIntStateOf(0)
         private set

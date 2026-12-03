@@ -26,6 +26,8 @@ import android.os.Bundle
 import android.os.IBinder
 import android.provider.Settings
 import android.util.Rational
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -208,6 +210,16 @@ class DemoActivity : ComponentActivity() {
         }
         // Picture in picture shows the meeting screen's video only: no toasts there, and no Settings.
         if (vm.settingsTab != null && !vm.inPictureInPicture) SettingsScreen(vm, vm.screen is Screen.Meeting, ::copyToClipboard)
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        vm.userInteracted = true
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        vm.userInteracted = true
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onNewIntent(intent: Intent) {
