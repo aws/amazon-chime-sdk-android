@@ -28,6 +28,7 @@ import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.capture.Captur
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.capture.CaptureSourceObserver
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.capture.DefaultCameraCaptureSource
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.capture.DefaultSurfaceTextureCaptureSourceFactory
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.capture.VideoCaptureFormat
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.gl.EglCoreFactory
 import com.amazonaws.services.chime.sdk.meetings.device.MediaDevice
 import com.amazonaws.services.chime.sdk.meetings.device.MediaDeviceType
@@ -103,7 +104,11 @@ class LocalCamera(
     fun devices(): List<MediaDevice> =
         MediaDevice.listVideoDevices(context.getSystemService(Context.CAMERA_SERVICE) as CameraManager)
 
-    fun setMaxResolution(resolution: VideoResolution) = capture.setMaxResolution(resolution)
+    /** Caps capture at the meeting's maximum and aims for it; the SDK otherwise aims for 960 x 720 under any cap. */
+    fun setMaxResolution(resolution: VideoResolution) {
+        capture.setMaxResolution(resolution)
+        if (resolution.width > 0 && resolution.height > 0) capture.format = VideoCaptureFormat(resolution.width, resolution.height, MAX_FPS)
+    }
 
     fun select(choice: MediaDevice) {
         capture.device = choice
@@ -192,5 +197,6 @@ class LocalCamera(
 
     companion object {
         private const val TAG = "LocalCamera"
+        private const val MAX_FPS = 30
     }
 }
