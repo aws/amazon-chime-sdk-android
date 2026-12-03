@@ -6,6 +6,7 @@
 package com.amazonaws.services.chime.sdkdemo.app
 
 import android.app.Application
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -111,6 +112,21 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     // Join screen
+
+    /** A join link prefills the join screen. During a meeting it is refused, so the live meeting, link and name stay as they are. */
+    fun openLink(uri: Uri) {
+        when (screen) {
+            is Screen.Meeting -> {
+                toasts.show(Strings.leaveToOpenLink, 5000)
+                return
+            }
+            is Screen.Devices, is Screen.Permission -> backToJoin()
+            is Screen.Left, is Screen.Failed -> screen = Screen.Join
+            is Screen.Join -> if (joining) return
+        }
+        config.applyLink(uri)
+        if (config.meeting.isNotEmpty()) onMeetingChanged(config.meeting, fromLink = true)
+    }
 
     fun onMeetingChanged(value: String, fromLink: Boolean = false) {
         config.meeting = value

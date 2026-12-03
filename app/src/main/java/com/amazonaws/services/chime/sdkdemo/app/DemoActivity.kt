@@ -207,9 +207,7 @@ class DemoActivity : ComponentActivity() {
     }
 
     private fun handleLink(intent: Intent?) {
-        val uri = intent?.data ?: return
-        vm.config.applyLink(uri)
-        if (vm.config.meeting.isNotEmpty()) vm.onMeetingChanged(vm.config.meeting, fromLink = true)
+        intent?.data?.let(vm::openLink)
     }
 
     private fun micPermission() = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
