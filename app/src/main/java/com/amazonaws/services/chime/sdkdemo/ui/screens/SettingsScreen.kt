@@ -8,7 +8,6 @@ package com.amazonaws.services.chime.sdkdemo.ui.screens
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +22,9 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -42,11 +44,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -62,6 +68,7 @@ import com.amazonaws.services.chime.sdkdemo.config.OptionType
 import com.amazonaws.services.chime.sdkdemo.config.Strings
 import com.amazonaws.services.chime.sdkdemo.ui.components.ButtonKind
 import com.amazonaws.services.chime.sdkdemo.ui.components.CameraPreview
+import com.amazonaws.services.chime.sdkdemo.ui.components.ComposableBoxContent
 import com.amazonaws.services.chime.sdkdemo.ui.components.DemoButton
 import com.amazonaws.services.chime.sdkdemo.ui.components.DemoSwitch
 import com.amazonaws.services.chime.sdkdemo.ui.components.DemoTextField
@@ -100,14 +107,14 @@ fun SettingsScreen(vm: DemoViewModel, inMeeting: Boolean, copy: (String) -> Unit
                 Text(Strings.settingsTitle, color = colors.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 IconButton(onClick = { vm.settingsTab = null }) { Icon(Icons.Filled.Close, Strings.close, tint = colors.textMuted) }
             }
-            DemoTextField(filter, { filter = it }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), placeholder = "Find a setting")
+            DemoTextField(filter, { filter = it }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), placeholder = Strings.findSetting, autoCorrect = false)
             if (filter.isBlank()) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     groups.forEach { group ->
                         val key = group.name.lowercase()
                         val selected = tab.equals(key, ignoreCase = true) || (tab == "general" && group == Group.General)
                         Box(
-                            Modifier.clip(Radius.s).background(if (selected) colors.surfaceActive else Color.Transparent).clickable { tab = key }
+                            Modifier.clip(Radius.s).background(if (selected) colors.surfaceActive else Color.Transparent).selectable(selected, role = Role.Tab) { tab = key }
                                 .padding(horizontal = 10.dp, vertical = 8.dp)
                         ) { Text(group.label, color = colors.text, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, fontSize = 14.sp) }
                     }
@@ -127,7 +134,7 @@ fun SettingsScreen(vm: DemoViewModel, inMeeting: Boolean, copy: (String) -> Unit
                     OptionRow(vm, option, inMeeting)
                 }
                 if (filter.isNotBlank() && shown.isEmpty()) {
-                    Text("No settings match \"$filter\".", color = colors.textMuted, modifier = Modifier.padding(vertical = 16.dp))
+                    Text(Strings.noSettingsMatch(filter), color = colors.textMuted, modifier = Modifier.padding(vertical = 16.dp))
                 }
                 if (filter.isBlank() && tab == "general") {
                     Spacer(Modifier.size(12.dp))
@@ -136,9 +143,15 @@ fun SettingsScreen(vm: DemoViewModel, inMeeting: Boolean, copy: (String) -> Unit
             }
             HorizontalDivider(color = colors.border)
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                DemoSwitch(developer, { config.set("developerMode", it) }, tag = "switchDeveloper")
-                Spacer(Modifier.size(8.dp))
-                Text(Strings.developerOptions, color = colors.textMuted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                // The row is the switch, so TalkBack reads the label and its state as one control.
+                Row(
+                    Modifier.weight(1f).clip(Radius.s).toggleable(developer, role = Role.Switch) { config.set("developerMode", it) }.testTag("switchDeveloper"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    DemoSwitch(developer, null)
+                    Spacer(Modifier.size(8.dp))
+                    Text(Strings.developerOptions, color = colors.textMuted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                }
                 DemoButton(Strings.reset, { vm.resetSettings() }, kind = ButtonKind.Ghost, small = true)
                 Spacer(Modifier.size(8.dp))
                 DemoButton(Strings.done, { vm.settingsTab = null }, kind = ButtonKind.Primary, small = true, tag = "buttonSettingsDone")
@@ -161,33 +174,42 @@ private fun VideoSection(vm: DemoViewModel) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         BACKGROUND_COLORS.forEach { (hex, name) ->
             val selected = config.string("backgroundEffect") == "color" && config.string("backgroundColor") == hex
-            Box(
-                Modifier.size(56.dp, 35.dp).clip(Radius.s).background(Color(android.graphics.Color.parseColor(hex)))
-                    .then(if (selected) Modifier.border(2.dp, colors.accent, Radius.s) else Modifier.border(1.dp, colors.border, Radius.s))
-                    .clickable {
-                        config.set("backgroundColor", hex)
-                        config.set("backgroundEffect", "color")
-                        vm.applyBackground()
-                    }
-                    .semantics { contentDescription = name },
-                contentAlignment = Alignment.Center
-            ) { if (selected) Icon(Icons.Filled.Check, null, Modifier.size(16.dp), tint = Color.White) }
+            val swatch = Color(android.graphics.Color.parseColor(hex))
+            Swatch(name, selected, {
+                config.set("backgroundColor", hex)
+                config.set("backgroundEffect", "color")
+                vm.applyBackground()
+            }) {
+                Box(Modifier.fillMaxSize().background(swatch))
+                if (selected) Icon(Icons.Filled.Check, null, Modifier.size(16.dp), tint = if (swatch.luminance() > 0.5f) Color.Black else Color.White)
+            }
         }
     }
     Text(Strings.backgroundImages.uppercase(), color = colors.textMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
     val imageSelected = config.string("backgroundEffect") == "image"
-    Box(
-        Modifier.size(56.dp, 35.dp).clip(Radius.s)
-            .then(if (imageSelected) Modifier.border(2.dp, colors.accent, Radius.s) else Modifier.border(1.dp, colors.border, Radius.s))
-            .clickable {
-                config.set("backgroundEffect", "image")
-                vm.applyBackground()
-            }
-            .semantics { contentDescription = Strings.beachImage },
-        contentAlignment = Alignment.Center
-    ) {
+    Swatch(Strings.beachImage, imageSelected, {
+        config.set("backgroundEffect", "image")
+        vm.applyBackground()
+    }) {
         Image(painterResource(R.drawable.beach), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         if (imageSelected) Icon(Icons.Filled.Check, null, Modifier.size(16.dp), tint = Color.White)
+    }
+}
+
+/** A 56 x 35 background choice inside a 48 dp tall touch target. */
+@Composable
+private fun Swatch(name: String, selected: Boolean, onClick: () -> Unit, content: ComposableBoxContent) {
+    val colors = Demo.colors
+    Box(
+        Modifier.size(56.dp, 48.dp).clip(Radius.s).selectable(selected, role = Role.RadioButton, onClick = onClick).semantics { contentDescription = name },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier.size(56.dp, 35.dp).clip(Radius.s)
+                .then(if (selected) Modifier.border(2.dp, colors.accent, Radius.s) else Modifier.border(1.dp, colors.border, Radius.s)),
+            contentAlignment = Alignment.Center,
+            content = content
+        )
     }
 }
 
@@ -205,16 +227,17 @@ private fun OptionRow(vm: DemoViewModel, option: Option, inMeeting: Boolean) {
     val type = option.type
     val stacked = type is OptionType.Text || type is OptionType.Number || (type is OptionType.Select && type.segmented)
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        val toggle = if (type == OptionType.Bool) Modifier.toggleable(config.bool(option.key), role = Role.Switch) { set(it) } else Modifier
+        Row(toggle, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(option.label, color = colors.text, fontSize = 14.sp)
                 option.help?.let { Text(it, color = colors.textMuted, fontSize = 11.sp) }
-                if (inMeeting && option.applies == Applies.Join) Text("Applies when you next join", color = colors.textMuted, fontSize = 11.sp)
+                if (inMeeting && option.applies == Applies.Join) Text(Strings.appliesNextJoin, color = colors.textMuted, fontSize = 11.sp)
             }
             if (!stacked) {
                 Spacer(Modifier.size(12.dp))
                 when (type) {
-                    OptionType.Bool -> DemoSwitch(config.bool(option.key), { set(it) })
+                    OptionType.Bool -> DemoSwitch(config.bool(option.key), null)
                     is OptionType.Select -> Box(Modifier.widthIn(max = 200.dp)) {
                         SelectButton(type.choices.firstOrNull { it.first == config.string(option.key) }?.second ?: config.string(option.key)) { choosing = true }
                     }
@@ -226,8 +249,11 @@ private fun OptionRow(vm: DemoViewModel, option: Option, inMeeting: Boolean) {
             Spacer(Modifier.size(6.dp))
             when (type) {
                 is OptionType.Select -> Segmented(type.choices, config.string(option.key), { set(it) })
-                is OptionType.Text -> DemoTextField(config.string(option.key), { set(it) }, placeholder = type.placeholder)
-                is OptionType.Number -> DemoTextField(config.int(option.key)?.toString() ?: "", { raw -> set(raw.toIntOrNull()?.coerceIn(type.min, type.max)) }, placeholder = type.placeholder)
+                is OptionType.Text -> DemoTextField(config.string(option.key), { set(it) }, placeholder = type.placeholder, autoCorrect = false)
+                is OptionType.Number -> DemoTextField(
+                    config.int(option.key)?.toString() ?: "", { raw -> set(raw.toIntOrNull()?.coerceIn(type.min, type.max)) },
+                    placeholder = type.placeholder, keyboardType = KeyboardType.Number
+                )
                 else -> Unit
             }
         }
@@ -235,7 +261,7 @@ private fun OptionRow(vm: DemoViewModel, option: Option, inMeeting: Boolean) {
     HorizontalDivider(color = colors.border)
     if (choosing && type is OptionType.Select) {
         ModalBottomSheet(onDismissRequest = { choosing = false }, containerColor = colors.bgElevated) {
-            MenuList(listOf(MenuEntry.header(option.label)) + type.choices.map { (value, label) -> MenuEntry(label, checked = value == config.string(option.key)) { set(value) } }, onDismiss = { choosing = false })
+            MenuList(listOf(MenuEntry.header(option.label)) + type.choices.map { (value, label) -> MenuEntry(label, checked = value == config.string(option.key), choice = true) { set(value) } }, onDismiss = { choosing = false })
         }
     }
 }

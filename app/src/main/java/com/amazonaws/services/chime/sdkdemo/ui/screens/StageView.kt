@@ -8,6 +8,7 @@ package com.amazonaws.services.chime.sdkdemo.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,6 +33,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NetworkWifi1Bar
@@ -40,12 +44,14 @@ import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -80,6 +86,9 @@ fun StageView(
     val model = Stage.model(c)
     val gap = if (compact) 2.dp else 4.dp
     val shape = if (compact) RectangleShape else androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+    val direction = LocalLayoutDirection.current
+    val startInset = insets.calculateStartPadding(direction)
+    val endInset = insets.calculateEndPadding(direction)
     Box(modifier.background(colors.bgSunken)) {
         when (model.shape) {
             StageShape.Empty -> EmptyStage()
@@ -94,11 +103,11 @@ fun StageView(
                 )
             }
             StageShape.Featured -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
-                val top = PaddingValues(top = insets.calculateTopPadding())
+                val top = PaddingValues(start = startInset, top = insets.calculateTopPadding(), end = endInset)
                 Tile(c, config, model.featured!!, Modifier.fillMaxWidth().weight(3f), shape, featured = true, onTileMenu = onTileMenu, overlayPadding = top)
                 val side = model.others + listOfNotNull(model.self)
                 LazyVerticalGrid(
-                    GridCells.Adaptive(120.dp), Modifier.fillMaxWidth().weight(1.4f).padding(bottom = insets.calculateBottomPadding()),
+                    GridCells.Adaptive(120.dp), Modifier.fillMaxWidth().weight(1.4f).padding(start = startInset, end = endInset, bottom = insets.calculateBottomPadding()),
                     horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)
                 ) {
                     items(side, key = { it.key }) { Tile(c, config, it, Modifier.fillMaxWidth().heightIn(min = 96.dp).aspectRatio(4f / 3f), shape, onTileMenu = onTileMenu) }
@@ -112,10 +121,13 @@ fun StageView(
                 val cellHeight = maxOf(if (portrait) 140.dp else 96.dp, (maxHeight - gap * (rows - 1)) / rows)
                 LazyVerticalGrid(GridCells.Fixed(cols), Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)) {
                     itemsIndexed(all, key = { _, item -> item.key }) { index, item ->
-                        // Tiles along the top and bottom edges keep their labels and menu clear of the bars.
+                        // Tiles along the screen edges keep their labels and menu clear of the bars and cutouts.
                         val row = index / cols
+                        val column = index % cols
                         val edge = PaddingValues(
+                            start = if (column == 0) startInset else 0.dp,
                             top = if (row == 0) insets.calculateTopPadding() else 0.dp,
+                            end = if (column == cols - 1) endInset else 0.dp,
                             bottom = if (row == rows - 1) insets.calculateBottomPadding() else 0.dp
                         )
                         Tile(c, config, item, Modifier.fillMaxWidth().height(cellHeight), shape, onTileMenu = onTileMenu, overlayPadding = edge)
@@ -123,8 +135,8 @@ fun StageView(
                 }
             }
         }
-        if (model.hasPrevious) PageArrow(Icons.Filled.ChevronLeft, "Previous page of videos", Modifier.align(Alignment.CenterStart).padding(insets)) { c.page = model.page - 1; c.updateSubscriptions() }
-        if (model.hasNext) PageArrow(Icons.Filled.ChevronRight, "Next page of videos", Modifier.align(Alignment.CenterEnd).padding(insets)) { c.page = model.page + 1; c.updateSubscriptions() }
+        if (model.hasPrevious) PageArrow(Icons.Filled.ChevronLeft, Strings.previousPage, Modifier.align(Alignment.CenterStart).padding(insets)) { c.page = model.page - 1; c.updateSubscriptions() }
+        if (model.hasNext) PageArrow(Icons.Filled.ChevronRight, Strings.nextPage, Modifier.align(Alignment.CenterEnd).padding(insets)) { c.page = model.page + 1; c.updateSubscriptions() }
     }
 }
 
@@ -140,10 +152,14 @@ private fun EmptyStage() {
 @Composable
 private fun PageArrow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
     Box(
-        modifier.padding(8.dp).size(36.dp, 64.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-            .background(Demo.colors.mediaScrim).clickable(onClick = onClick).semantics { contentDescription = label },
+        modifier.padding(2.dp).size(48.dp, 72.dp).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .semantics { contentDescription = label },
         contentAlignment = Alignment.Center
-    ) { Icon(icon, null, tint = Color.White) }
+    ) {
+        Box(Modifier.size(36.dp, 64.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).background(Demo.colors.mediaScrim), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = Color.White)
+        }
+    }
 }
 
 @Composable
@@ -167,11 +183,13 @@ fun Tile(
         else -> participant?.name ?: ""
     }
     val speaking = !isContent && (if (isLocal) c.participants[c.selfAttendeeId]?.speaking else participant?.speaking) == true
+    // A border on a full-bleed tile would outline the whole screen, so it shows speaking in the name scrim instead.
+    val fullBleed = featured && shape == RectangleShape
     Box(
         modifier
             .clip(shape)
             .background(colors.tileBg)
-            .then(if (speaking) Modifier.border(2.dp, colors.success, shape) else Modifier)
+            .then(if (speaking && !fullBleed) Modifier.border(2.dp, colors.success, shape) else Modifier)
             .semantics { contentDescription = if (item is StageItem.Avatar) Strings.cameraOffTile(name) else name }
     ) {
         when (item) {
@@ -200,6 +218,9 @@ fun Tile(
                     .padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (speaking && fullBleed) {
+                    Icon(Icons.Filled.GraphicEq, Strings.speaking, Modifier.padding(end = 4.dp).size(16.dp), tint = colors.success)
+                }
                 Text(
                     name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)

@@ -5,12 +5,15 @@
 
 package com.amazonaws.services.chime.sdkdemo.ui.components
 
+import android.os.Build
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,6 +24,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -39,18 +45,23 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,9 +73,40 @@ import com.amazonaws.services.chime.sdkdemo.ui.theme.Radius
 /* ktlint-disable paren-spacing */
 typealias ComposableContent = @Composable () -> Unit
 typealias ComposableTinted = @Composable (Color) -> Unit
+typealias ComposableBoxContent = @Composable BoxScope.() -> Unit
 /* ktlint-enable paren-spacing */
 
 enum class ButtonKind { Default, Primary, Ghost, Danger, GhostDanger }
+
+enum class Haptic { ToggleOn, ToggleOff, Confirm, Reject, Threshold }
+
+/** Platform haptic constants, since Compose's HapticFeedbackType here has only LongPress and TextHandleMove. */
+@Composable
+fun rememberHaptics(): (Haptic) -> Unit {
+    val view = LocalView.current
+    return remember(view) { { kind: Haptic -> view.performHapticFeedback(hapticConstant(kind)) } }
+}
+
+private fun hapticConstant(kind: Haptic): Int = when {
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> when (kind) {
+        Haptic.ToggleOn -> HapticFeedbackConstants.TOGGLE_ON
+        Haptic.ToggleOff -> HapticFeedbackConstants.TOGGLE_OFF
+        Haptic.Confirm -> HapticFeedbackConstants.CONFIRM
+        Haptic.Reject -> HapticFeedbackConstants.REJECT
+        Haptic.Threshold -> HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
+    }
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> when (kind) {
+        Haptic.Confirm -> HapticFeedbackConstants.CONFIRM
+        Haptic.Reject -> HapticFeedbackConstants.REJECT
+        Haptic.Threshold -> HapticFeedbackConstants.CLOCK_TICK
+        else -> HapticFeedbackConstants.VIRTUAL_KEY
+    }
+    else -> when (kind) {
+        Haptic.Reject -> HapticFeedbackConstants.LONG_PRESS
+        Haptic.Threshold -> HapticFeedbackConstants.CLOCK_TICK
+        else -> HapticFeedbackConstants.VIRTUAL_KEY
+    }
+}
 
 /** Dialogs and sheets are separate windows, so each one exposes its test tags as resource IDs itself. */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
@@ -141,7 +183,10 @@ fun DemoTextField(
     imeAction: ImeAction = ImeAction.Next,
     onDone: () -> Unit = {},
     singleLine: Boolean = true,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    autoCorrect: Boolean = true,
+    capitalization: KeyboardCapitalization = KeyboardCapitalization.None
 ) {
     val colors = Demo.colors
     OutlinedTextField(
@@ -155,7 +200,7 @@ fun DemoTextField(
         singleLine = singleLine,
         enabled = enabled,
         shape = Radius.s,
-        keyboardOptions = KeyboardOptions(imeAction = imeAction),
+        keyboardOptions = KeyboardOptions(capitalization = capitalization, autoCorrectEnabled = autoCorrect, keyboardType = keyboardType, imeAction = imeAction),
         keyboardActions = KeyboardActions(onDone = { onDone() }, onGo = { onDone() }, onSend = { onDone() }),
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = colors.surface,
@@ -184,7 +229,7 @@ fun LevelBar(percent: Int, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun DemoSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true, tag: String? = null) {
+fun DemoSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, enabled: Boolean = true, tag: String? = null) {
     val colors = Demo.colors
     Switch(
         checked = checked,
@@ -196,16 +241,16 @@ fun DemoSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Bo
 }
 
 @Composable
-fun Segmented(choices: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
+fun Segmented(choices: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier, role: Role = Role.RadioButton) {
     val colors = Demo.colors
-    Row(modifier.border(1.dp, colors.border, Radius.m).background(colors.bg, Radius.m).padding(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(modifier.border(1.dp, colors.border, Radius.m).background(colors.bg, Radius.m).padding(2.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         choices.forEach { (value, label) ->
             val on = value == selected
             Box(
                 Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .background(if (on) colors.accentStrong else Color.Transparent)
-                    .clickable { onSelect(value) }
+                    .selectable(on, role = role) { onSelect(value) }
                     .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
                 Text(label, fontSize = 13.sp, color = if (on) Color.White else colors.textMuted)
@@ -242,6 +287,8 @@ class MenuEntry(
     val content: ComposableContent? = null,
     val keepOpen: Boolean = false,
     val destructive: Boolean = false,
+    /** A checked entry that is one choice of several (a radio row) rather than an on/off toggle. */
+    val choice: Boolean = false,
     val onClick: () -> Unit = {}
 ) {
     companion object {
@@ -268,10 +315,7 @@ fun MenuList(entries: List<MenuEntry>, onDismiss: () -> Unit) {
                     Modifier
                         .fillMaxWidth()
                         .clip(Radius.s)
-                        .clickable(enabled = entry.enabled) {
-                            if (!entry.keepOpen) onDismiss()
-                            entry.onClick()
-                        }
+                        .entryInteraction(entry, onDismiss)
                         .padding(horizontal = 10.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -288,5 +332,18 @@ fun MenuList(entries: List<MenuEntry>, onDismiss: () -> Unit) {
             }
         }
         Spacer(Modifier.height(12.dp))
+    }
+}
+
+private fun Modifier.entryInteraction(entry: MenuEntry, onDismiss: () -> Unit): Modifier {
+    val click = {
+        if (!entry.keepOpen) onDismiss()
+        entry.onClick()
+    }
+    val checked = entry.checked
+    return when {
+        checked == null -> clickable(enabled = entry.enabled, onClick = click)
+        entry.choice -> selectable(checked, enabled = entry.enabled, role = Role.RadioButton, onClick = click)
+        else -> toggleable(checked, enabled = entry.enabled, role = Role.Checkbox) { click() }
     }
 }

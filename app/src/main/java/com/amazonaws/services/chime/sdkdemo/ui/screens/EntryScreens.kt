@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,9 +59,11 @@ import com.amazonaws.services.chime.sdkdemo.ui.components.ComposableContent
 import com.amazonaws.services.chime.sdkdemo.ui.components.DemoButton
 import com.amazonaws.services.chime.sdkdemo.ui.components.DemoTextField
 import com.amazonaws.services.chime.sdkdemo.ui.components.FieldLabel
+import com.amazonaws.services.chime.sdkdemo.ui.components.Haptic
 import com.amazonaws.services.chime.sdkdemo.ui.components.IndeterminateProgress
 import com.amazonaws.services.chime.sdkdemo.ui.components.MenuEntry
 import com.amazonaws.services.chime.sdkdemo.ui.components.MenuList
+import com.amazonaws.services.chime.sdkdemo.ui.components.rememberHaptics
 import com.amazonaws.services.chime.sdkdemo.ui.theme.Demo
 import com.amazonaws.services.chime.sdkdemo.ui.theme.Radius
 
@@ -95,7 +98,10 @@ fun JoinScreen(vm: DemoViewModel) {
                     CardTitle(Strings.joinAMeeting)
                     Column {
                         FieldLabel(Strings.meetingTitleOrId)
-                        DemoTextField(config.meeting, { vm.onMeetingChanged(it) }, placeholder = "my-meeting", tag = "editMeetingId", label = Strings.meetingTitleOrId)
+                        DemoTextField(
+                            config.meeting, { vm.onMeetingChanged(it) }, placeholder = Strings.meetingPlaceholder, tag = "editMeetingId", label = Strings.meetingTitleOrId,
+                            autoCorrect = false
+                        )
                         when {
                             exists -> StatusBox(Strings.meetingExists(regionName(lookup?.mediaRegion ?: "")), colors.success, dot = true)
                             isNew && vm.meetingFromLink -> StatusBox(Strings.meetingNotRunning, colors.warning)
@@ -105,8 +111,8 @@ fun JoinScreen(vm: DemoViewModel) {
                     Column {
                         FieldLabel(Strings.yourName)
                         DemoTextField(
-                            config.name, { if (it.length <= 55) config.name = it }, placeholder = "Ada", tag = "editName", label = Strings.yourName,
-                            imeAction = ImeAction.Go, onDone = { vm.continueFromJoin() }
+                            config.name, { if (it.length <= 55) config.name = it }, placeholder = Strings.namePlaceholder, tag = "editName", label = Strings.yourName,
+                            imeAction = ImeAction.Go, onDone = { vm.continueFromJoin() }, autoCorrect = false, capitalization = KeyboardCapitalization.Words
                         )
                     }
                     AnimatedVisibility(isNew) {
@@ -142,7 +148,7 @@ fun JoinScreen(vm: DemoViewModel) {
         ModalBottomSheet(onDismissRequest = { regionPicker = false }, containerColor = colors.bgElevated) {
             MenuList(
                 listOf(MenuEntry.header(Strings.mediaRegion)) + REGIONS.map { (code, name) ->
-                    MenuEntry(name, checked = code == config.region) { config.region = code }
+                    MenuEntry(name, checked = code == config.region, choice = true) { config.region = code }
                 },
                 onDismiss = { regionPicker = false }
             )
@@ -213,6 +219,7 @@ fun PermissionScreen(vm: DemoViewModel, blocked: Boolean, openAppSettings: () ->
 
 @Composable
 fun LeftScreen(vm: DemoViewModel, reason: LeftReason) {
+    val haptic = rememberHaptics()
     val title = when (reason) {
         LeftReason.Left -> Strings.leftMeeting
         LeftReason.Ended -> Strings.meetingHasEnded
@@ -227,7 +234,7 @@ fun LeftScreen(vm: DemoViewModel, reason: LeftReason) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DemoButton(Strings.backToStart, { vm.backToStart() }, Modifier.weight(1f), kind = ButtonKind.Ghost)
                     if (reason == LeftReason.Left || reason == LeftReason.Disconnected) {
-                        DemoButton(Strings.rejoin, { vm.rejoin() }, Modifier.weight(1f), kind = ButtonKind.Primary, enabled = !vm.joining)
+                        DemoButton(Strings.rejoin, { haptic(Haptic.Confirm); vm.rejoin() }, Modifier.weight(1f), kind = ButtonKind.Primary, enabled = !vm.joining)
                     }
                 }
                 if (vm.joining) IndeterminateProgress()

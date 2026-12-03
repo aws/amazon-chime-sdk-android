@@ -46,7 +46,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -78,27 +80,29 @@ import com.amazonaws.services.chime.sdkdemo.ui.components.ButtonKind
 import com.amazonaws.services.chime.sdkdemo.ui.components.CameraPreview
 import com.amazonaws.services.chime.sdkdemo.ui.components.DemoButton
 import com.amazonaws.services.chime.sdkdemo.ui.components.FieldLabel
+import com.amazonaws.services.chime.sdkdemo.ui.components.Haptic
 import com.amazonaws.services.chime.sdkdemo.ui.components.LevelBar
 import com.amazonaws.services.chime.sdkdemo.ui.components.MenuEntry
 import com.amazonaws.services.chime.sdkdemo.ui.components.MenuList
+import com.amazonaws.services.chime.sdkdemo.ui.components.rememberHaptics
 import com.amazonaws.services.chime.sdkdemo.ui.theme.Demo
 import com.amazonaws.services.chime.sdkdemo.ui.theme.Radius
 
 private enum class Picker { Microphone, Speaker, Camera }
 
 fun effectLabel(effect: String) = when (effect) {
-    "blur" -> "Blur"
-    "color" -> "Color"
-    "image" -> "Image"
-    else -> "None"
+    "blur" -> Strings.effectBlur
+    "color" -> Strings.effectColor
+    "image" -> Strings.effectImage
+    else -> Strings.effectNone
 }
 
-fun audioDeviceLabel(device: MediaDevice?): String = device?.label ?: "Phone"
+fun audioDeviceLabel(device: MediaDevice?): String = device?.label ?: Strings.phoneAudio
 
 fun cameraLabel(device: MediaDevice?): String = when (device?.type) {
     null -> Strings.deviceSelectionUnavailable
-    com.amazonaws.services.chime.sdk.meetings.device.MediaDeviceType.VIDEO_FRONT_CAMERA -> "Front camera"
-    com.amazonaws.services.chime.sdk.meetings.device.MediaDeviceType.VIDEO_BACK_CAMERA -> "Back camera"
+    com.amazonaws.services.chime.sdk.meetings.device.MediaDeviceType.VIDEO_FRONT_CAMERA -> Strings.frontCamera
+    com.amazonaws.services.chime.sdk.meetings.device.MediaDeviceType.VIDEO_BACK_CAMERA -> Strings.backCamera
     else -> device.label
 }
 
@@ -109,12 +113,13 @@ fun DevicesScreen(vm: DemoViewModel, c: MeetingController, hasMicPermission: Boo
     val config = vm.config
     var picker by remember { mutableStateOf<Picker?>(null) }
     val camera = c.camera
+    val haptic = rememberHaptics()
     Column(Modifier.fillMaxSize().background(colors.bg).statusBarsPadding()) {
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             // When the screen is tall enough, the preview takes the height the four device rows leave; otherwise scroll.
             val fits = maxHeight >= 600.dp
             Column(
-                Modifier.fillMaxSize().then(if (fits) Modifier else Modifier.verticalScroll(rememberScrollState())).padding(16.dp).widthIn(max = 920.dp),
+                Modifier.widthIn(max = 920.dp).fillMaxSize().then(if (fits) Modifier else Modifier.verticalScroll(rememberScrollState())).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Text(
@@ -194,14 +199,20 @@ fun DevicesScreen(vm: DemoViewModel, c: MeetingController, hasMicPermission: Boo
             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { vm.connectionStatus?.let { ConnectionLine(it) } }
                 Spacer(Modifier.size(8.dp))
-                DemoButton(Strings.back, { vm.backToJoin() }, kind = ButtonKind.Ghost)
+                DemoButton(Strings.back, { vm.backToJoin() }, kind = ButtonKind.Ghost, large = true)
                 Spacer(Modifier.size(8.dp))
-                DemoButton(Strings.joinNow, { vm.joinNow() }, kind = ButtonKind.Primary, large = true, tag = "buttonJoin")
+                DemoButton(Strings.joinNow, { haptic(Haptic.Confirm); vm.joinNow() }, kind = ButtonKind.Primary, large = true, tag = "buttonJoin")
             }
         }
     }
+    // A swipe or scrim tap must not close the microphone sheet while its test records.
+    val keepWhileTesting = remember { { value: SheetValue -> value != SheetValue.Hidden || vm.micTestLabel == null } }
     picker?.let { which ->
-        ModalBottomSheet(onDismissRequest = { picker = null }, containerColor = colors.bgElevated) {
+        ModalBottomSheet(
+            onDismissRequest = { if (vm.micTestLabel == null) picker = null },
+            sheetState = rememberModalBottomSheetState(confirmValueChange = keepWhileTesting),
+            containerColor = colors.bgElevated
+        ) {
             when (which) {
                 Picker.Microphone -> {
                     DisposableEffect(Unit) {
@@ -231,7 +242,7 @@ fun DevicesScreen(vm: DemoViewModel, c: MeetingController, hasMicPermission: Boo
                 Picker.Speaker -> MenuList(
                     listOf(MenuEntry.header(Strings.speaker)) +
                         c.audioDevices.map { device ->
-                            MenuEntry(device.label, checked = device == (vm.chosenAudioDevice ?: c.audioDevices.firstOrNull())) {
+                            MenuEntry(device.label, checked = device == (vm.chosenAudioDevice ?: c.audioDevices.firstOrNull()), choice = true) {
                                 vm.chosenAudioDevice = device
                                 vm.config.rememberDevice("audio", device.label)
                             }
@@ -243,7 +254,7 @@ fun DevicesScreen(vm: DemoViewModel, c: MeetingController, hasMicPermission: Boo
                 )
                 Picker.Camera -> MenuList(
                     listOf(MenuEntry.header(Strings.camera)) + camera.devices().map { device ->
-                        MenuEntry(cameraLabel(device), checked = device == camera.device) {
+                        MenuEntry(cameraLabel(device), checked = device == camera.device, choice = true) {
                             camera.select(device)
                             vm.config.rememberDevice("video", device.id ?: device.label)
                         }

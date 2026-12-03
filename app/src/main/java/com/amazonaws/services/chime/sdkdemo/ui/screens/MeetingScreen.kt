@@ -7,12 +7,16 @@ package com.amazonaws.services.chime.sdkdemo.ui.screens
 
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -24,8 +28,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,12 +42,15 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -71,6 +82,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.ScreenShare
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.StopScreenShare
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
@@ -102,16 +114,19 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoPauseState
@@ -126,11 +141,15 @@ import com.amazonaws.services.chime.sdkdemo.ui.components.ButtonKind
 import com.amazonaws.services.chime.sdkdemo.ui.components.ComposableContent
 import com.amazonaws.services.chime.sdkdemo.ui.components.ComposableTinted
 import com.amazonaws.services.chime.sdkdemo.ui.components.DemoButton
+import com.amazonaws.services.chime.sdkdemo.ui.components.Haptic
 import com.amazonaws.services.chime.sdkdemo.ui.components.MenuEntry
 import com.amazonaws.services.chime.sdkdemo.ui.components.MenuList
 import com.amazonaws.services.chime.sdkdemo.ui.components.exposeTestTags
+import com.amazonaws.services.chime.sdkdemo.ui.components.rememberHaptics
 import com.amazonaws.services.chime.sdkdemo.ui.theme.Demo
 import com.amazonaws.services.chime.sdkdemo.ui.theme.Radius
+import kotlin.math.PI
+import kotlin.math.sin
 import kotlinx.coroutines.delay
 
 private sealed class Sheet {
@@ -143,9 +162,12 @@ private sealed class Sheet {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Unit, enterPip: (() -> Unit)?) {
+fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Unit, share: (String) -> Unit, enterPip: (() -> Unit)?) {
     val colors = Demo.colors
     val config = vm.config
+    val haptic = rememberHaptics()
+    // Phones stay phones in landscape: the narrow side decides.
+    val compact = LocalConfiguration.current.smallestScreenWidthDp < 600
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var panel by remember { mutableStateOf<Panel?>(null) }
     var leaveDialog by remember { mutableStateOf<Boolean?>(null) }
@@ -182,45 +204,75 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
 
     val touch = { lastTouch = System.currentTimeMillis() }
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.bg)) {
-        val compact = maxWidth < 600.dp
         val screenHeight = maxHeight
+        val landscape = maxWidth > maxHeight
         val density = LocalDensity.current
+        val direction = LocalLayoutDirection.current
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+        val sideInsets = WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(WindowInsetsSides.Horizontal)
+        val side = sideInsets.asPaddingValues()
         val dockShown = dockVisible || panel != null
-        val overStageBottom = if (dockShown) dockHeight else navBottom
+        // Follows the dock's 200 ms slide so the floating tile, captions and name scrims move with it; layout changes snap.
+        val overStageTarget = if (dockShown) dockHeight else navBottom
+        val overStage = remember { Animatable(overStageTarget, Dp.VectorConverter) }
+        val lastDockShown = remember { booleanArrayOf(dockShown) }
+        LaunchedEffect(overStageTarget) {
+            if (dockShown != lastDockShown[0]) {
+                lastDockShown[0] = dockShown
+                overStage.animateTo(overStageTarget, tween(200))
+            } else {
+                overStage.snapTo(overStageTarget)
+            }
+        }
+        val overStageBottom = overStage.value
         Column(Modifier.fillMaxSize()) {
             if (!compact) Header(c, vm, onInfo = { sheet = Sheet.Details })
             Box(Modifier.weight(1f).fillMaxWidth().then(if (compact) Modifier else Modifier.padding(horizontal = 6.dp))) {
                 StageView(
                     c, config, compact,
                     onTileMenu = { sheet = Sheet.TileOptions(it) },
-                    insets = if (compact) PaddingValues(top = statusTop, bottom = overStageBottom) else PaddingValues(0.dp),
+                    insets = if (compact) {
+                        PaddingValues(start = side.calculateStartPadding(direction), top = statusTop, end = side.calculateEndPadding(direction), bottom = overStageBottom)
+                    } else {
+                        PaddingValues(0.dp)
+                    },
                     modifier = Modifier.fillMaxSize().testTag("stage").then(if (compact) Modifier else Modifier.clip(Radius.m))
+                        .onGloballyPositioned { coordinates -> coordinates.boundsInWindow().let { if (vm.stageBounds != it) vm.stageBounds = it } }
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = if (dockVisible) Strings.hideControls else Strings.showControls) {
                             if (dockVisible) dockVisible = false else touch()
                         }
                 )
                 if (compact) {
+                    // Both pills sit centred in a 48 dp row under the status bar.
                     androidx.compose.animation.AnimatedVisibility(
-                        dockVisible && panel == null, Modifier.align(Alignment.TopStart).padding(top = statusTop, start = 8.dp),
+                        dockVisible && panel == null, Modifier.align(Alignment.TopStart).padding(top = statusTop).windowInsetsPadding(sideInsets).padding(start = 8.dp),
                         enter = fadeIn(tween(200)), exit = fadeOut(tween(200))
                     ) {
                         TitlePill(c) { sheet = Sheet.Details; touch() }
                     }
-                    Row(Modifier.align(Alignment.TopEnd).padding(top = statusTop).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        Modifier.align(Alignment.TopEnd).padding(top = statusTop).windowInsetsPadding(sideInsets).padding(end = 8.dp).defaultMinSize(minHeight = 48.dp),
+                        contentAlignment = Alignment.CenterEnd
+                    ) {
                         ConnectionPill(c)
                     }
                 }
                 val alone = c.participants.values.count { !it.isContent } <= 1
                 if (alone && !inviteDismissed && c.started) {
-                    InviteBanner(compact, Modifier.align(Alignment.TopCenter).padding(top = if (compact) statusTop + 56.dp else 12.dp), onCopy = { vm.copyJoinLink(copy) }, onDismiss = { inviteDismissed = true })
+                    InviteBanner(
+                        compact, Modifier.align(Alignment.TopCenter).padding(top = if (compact) statusTop + 56.dp else 12.dp).windowInsetsPadding(sideInsets),
+                        onShare = { share(config.shareUrl()) }, onCopy = { vm.copyJoinLink(copy) }, onDismiss = { inviteDismissed = true }
+                    )
                 }
                 FloatingReactions(c, Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.6f))
                 val captionsFresh = c.captionsVisible && captionsShown
                 if (captionsFresh) {
-                    CaptionsBar(c, config, onClick = { panel = Panel.Transcript }, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (compact) overStageBottom + 12.dp else 12.dp, start = 8.dp, end = 8.dp))
+                    CaptionsBar(
+                        c, config, onClick = { panel = Panel.Transcript },
+                        modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(sideInsets).padding(bottom = if (compact) overStageBottom + 12.dp else 12.dp, start = 8.dp, end = 8.dp)
+                    )
                 }
                 if (panel != null) lastPanel[0] = panel
                 val panelContent: ComposableContent = {
@@ -233,9 +285,9 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
                     }
                 }
                 if (compact) {
-                    // Bottom sheet over the lower two thirds, above the dock (or the keyboard while typing).
+                    // Bottom sheet over the lower two thirds (nearly full height in landscape), above the dock or the keyboard.
                     val sheetBottom = maxOf(dockHeight, imeBottom)
-                    val sheetTop = (screenHeight / 3).coerceAtMost(screenHeight - sheetBottom - 200.dp).coerceAtLeast(statusTop + 8.dp)
+                    val sheetTop = (if (landscape) 0.dp else screenHeight / 3).coerceAtMost(screenHeight - sheetBottom - 200.dp).coerceAtLeast(statusTop + 8.dp)
                     // The backdrop fades with the same timing as the slide, so both move together.
                     androidx.compose.animation.AnimatedVisibility(panel != null, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) {
                         Box(
@@ -247,7 +299,7 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
                         panel != null, Modifier.align(Alignment.BottomCenter).padding(bottom = sheetBottom),
                         enter = slideInVertically(tween(250)) { it }, exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(200))
                     ) {
-                        PanelSheet(Modifier.height(screenHeight - sheetTop - sheetBottom), onClose = { panel = null }, content = panelContent)
+                        PanelSheet(Modifier.widthIn(max = 640.dp).height(screenHeight - sheetTop - sheetBottom), onClose = { panel = null }, content = panelContent)
                     }
                 } else if (panel != null) {
                     Box(Modifier.fillMaxSize().padding(8.dp).background(colors.bgElevated, Radius.l)) { panelContent() }
@@ -271,9 +323,9 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
             val close = { sheet = null }
             when (current) {
                 Sheet.React -> ReactSheet(c, close)
-                Sheet.More -> MenuList(moreEntries(c, vm, enterPip, phone = LocalConfiguration.current.screenWidthDp < 600, onPanel = { panel = it }, onDetails = { sheet = Sheet.Details }, onAudio = { sheet = Sheet.Audio }, onEnd = { leaveDialog = true }), onDismiss = close)
+                Sheet.More -> MenuList(moreEntries(c, vm, enterPip, phone = compact, onPanel = { panel = it }, onDetails = { sheet = Sheet.Details }, onAudio = { sheet = Sheet.Audio }, onEnd = { leaveDialog = true }), onDismiss = close)
                 Sheet.Audio -> MenuList(audioEntries(c, vm), onDismiss = close)
-                Sheet.Details -> MeetingDetails(c, config) { vm.copyJoinLink(copy) }
+                Sheet.Details -> MeetingDetails(c, config, onCopy = { vm.copyJoinLink(copy) }, onShare = { share(config.shareUrl()) })
                 is Sheet.TileOptions -> MenuList(tileEntries(c, vm, current.item), onDismiss = close)
             }
         }
@@ -287,8 +339,12 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
             text = { Text(if (endMode) Strings.endBody else Strings.leaveBody, color = colors.textMuted) },
             confirmButton = {
                 Row(Modifier.exposeTestTags(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DemoButton(Strings.endForEveryone, { if (endMode) { leaveDialog = null; c.endForEveryone() } else leaveDialog = true }, kind = if (endMode) ButtonKind.Danger else ButtonKind.GhostDanger, small = true, tag = "buttonEndConfirm")
-                    if (!endMode) DemoButton(Strings.leave, { leaveDialog = null; c.leave() }, kind = ButtonKind.Danger, small = true, tag = "buttonLeaveConfirm")
+                    DemoButton(
+                        Strings.endForEveryone,
+                        { if (endMode) { leaveDialog = null; haptic(Haptic.Reject); c.endForEveryone() } else leaveDialog = true },
+                        kind = if (endMode) ButtonKind.Danger else ButtonKind.GhostDanger, small = true, tag = "buttonEndConfirm"
+                    )
+                    if (!endMode) DemoButton(Strings.leave, { leaveDialog = null; haptic(Haptic.Reject); c.leave() }, kind = ButtonKind.Danger, small = true, tag = "buttonLeaveConfirm")
                 }
             },
             dismissButton = { DemoButton(Strings.cancel, { leaveDialog = null }, kind = ButtonKind.Ghost, small = true) }
@@ -300,6 +356,7 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
 private fun PanelSheet(modifier: Modifier, onClose: () -> Unit, content: ComposableContent) {
     val colors = Demo.colors
     val density = LocalDensity.current
+    val haptic = rememberHaptics()
     var drag by remember { mutableStateOf(0f) }
     Column(
         modifier.fillMaxWidth().testTag("panelSheet")
@@ -309,10 +366,18 @@ private fun PanelSheet(modifier: Modifier, onClose: () -> Unit, content: Composa
     ) {
         Box(
             Modifier.fillMaxWidth().height(20.dp).pointerInput(Unit) {
+                val threshold = with(density) { 80.dp.toPx() }
+                var armed = false
                 detectVerticalDragGestures(
-                    onDragEnd = { if (drag > with(density) { 80.dp.toPx() }) onClose(); drag = 0f },
-                    onDragCancel = { drag = 0f }
-                ) { _, dy -> drag = (drag + dy).coerceAtLeast(0f) }
+                    onDragEnd = { if (drag > threshold) onClose(); drag = 0f; armed = false },
+                    onDragCancel = { drag = 0f; armed = false }
+                ) { _, dy ->
+                    drag = (drag + dy).coerceAtLeast(0f)
+                    if ((drag > threshold) != armed) {
+                        armed = !armed
+                        if (armed) haptic(Haptic.Threshold)
+                    }
+                }
             },
             contentAlignment = Alignment.Center
         ) {
@@ -347,10 +412,12 @@ private fun MeetingTimer(c: MeetingController) {
 @Composable
 private fun elapsedText(c: MeetingController): String? {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(c.startedAtMs) {
         while (true) {
             now = System.currentTimeMillis()
-            delay(1000)
+            // Wake just after the next whole second since the start, so no second is skipped or shown twice.
+            val start = c.startedAtMs
+            delay(if (start == 0L) 1000L else 1000L - (now - start).mod(1000L) + 20L)
         }
     }
     if (c.startedAtMs == 0L) return null
@@ -385,16 +452,22 @@ private fun ConnectionPill(c: MeetingController) {
 }
 
 @Composable
-private fun InviteBanner(compact: Boolean, modifier: Modifier, onCopy: () -> Unit, onDismiss: () -> Unit) {
+private fun InviteBanner(compact: Boolean, modifier: Modifier, onShare: () -> Unit, onCopy: () -> Unit, onDismiss: () -> Unit) {
     val colors = Demo.colors
     Row(
         modifier.padding(horizontal = 8.dp).background(colors.bgElevated, Radius.l).padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(Strings.onlyOneHere, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        Text(Strings.onlyOneHere, Modifier.weight(1f, fill = false), color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
         if (!compact) Text(" " + Strings.onlyOneHereDetail, color = colors.text, fontSize = 13.sp)
         Spacer(Modifier.size(12.dp))
-        DemoButton(if (compact) Strings.copyLink else Strings.copyJoinLink, onCopy, kind = ButtonKind.Primary, small = true, icon = Icons.Filled.ContentCopy)
+        DemoButton(if (compact) Strings.shareLink else Strings.shareJoinLink, onShare, kind = ButtonKind.Primary, small = true, icon = Icons.Filled.Share, tag = "buttonShareLink")
+        if (compact) {
+            IconButton(onClick = onCopy, modifier = Modifier.size(48.dp)) { Icon(Icons.Filled.ContentCopy, Strings.copyLink, Modifier.size(18.dp), tint = colors.text) }
+        } else {
+            Spacer(Modifier.size(8.dp))
+            DemoButton(Strings.copyJoinLink, onCopy, kind = ButtonKind.Ghost, small = true, icon = Icons.Filled.ContentCopy)
+        }
         IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) { Icon(Icons.Filled.Close, Strings.dismiss, Modifier.size(16.dp), tint = colors.textMuted) }
     }
 }
@@ -405,11 +478,12 @@ private fun FloatingReactions(c: MeetingController, modifier: Modifier) {
         c.floatingReactions.forEach { reaction ->
             androidx.compose.runtime.key(reaction.id) {
                 val progress = remember { androidx.compose.animation.core.Animatable(0f) }
-                LaunchedEffect(reaction.id) { progress.animateTo(1f, tween(2600)) }
+                LaunchedEffect(reaction.id) { progress.animateTo(1f, tween(2600, easing = LinearOutSlowInEasing)) }
                 val p = progress.value
+                val drift = 10.dp * sin(p * 2 * PI.toFloat() + (reaction.id % 7).toFloat())
                 Column(
-                    Modifier.offset(x = maxWidth * reaction.x - 20.dp, y = maxHeight - maxHeight * 1.2f * p)
-                        .graphicsAlpha(if (p < 0.1f) p * 10 else 1f - p),
+                    Modifier.offset(x = maxWidth * reaction.x - 20.dp + drift, y = maxHeight - maxHeight * 1.2f * p)
+                        .graphicsAlpha(if (p < 0.1f) p * 10 else if (p > 0.7f) (1f - p) / 0.3f else 1f),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(reaction.emoji, fontSize = 32.sp)
@@ -425,11 +499,14 @@ private fun Modifier.graphicsAlpha(alpha: Float) = this.alpha(alpha.coerceIn(0f,
 @Composable
 private fun Dock(c: MeetingController, vm: DemoViewModel, compact: Boolean, panel: Panel?, onPanel: (Panel) -> Unit, onSheet: (Sheet) -> Unit, onLeave: () -> Unit) {
     val colors = Demo.colors
+    val haptic = rememberHaptics()
     val disabledForReplica = c.isReplica && !c.promoted
     val me = c.participants[c.selfAttendeeId]
+    // A landscape phone keeps the icon-only dock, grouped in the middle rather than spread across the width.
+    val wide = compact && LocalConfiguration.current.screenWidthDp >= 600
     Row(
         Modifier.fillMaxWidth().background(colors.bgElevated).navigationBarsPadding().padding(horizontal = 6.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        horizontalArrangement = if (wide) Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally) else Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
         DockButton(
@@ -438,7 +515,10 @@ private fun Dock(c: MeetingController, vm: DemoViewModel, compact: Boolean, pane
             iconContent = { tint ->
                 if (c.muted) Icon(Icons.Filled.MicOff, null, Modifier.size(22.dp), tint = tint) else MicLevelIcon(me?.level ?: 0f, "", 22.dp, tint)
             }
-        ) { c.toggleMute() }
+        ) {
+            haptic(if (c.muted) Haptic.ToggleOn else Haptic.ToggleOff)
+            c.toggleMute()
+        }
         val cameraLabel = if (c.sendingVideo) Strings.stopVideo else Strings.startVideo
         val effectOn = vm.config.string("backgroundEffect") != "none"
         DockButton(
@@ -504,7 +584,7 @@ private fun DockButton(
     }
     Box(
         Modifier
-            .defaultMinSize(minWidth = 44.dp, minHeight = 48.dp)
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clip(Radius.m)
             .background(bg)
             .clickable(enabled = enabled, onClick = onClick)
@@ -520,7 +600,9 @@ private fun DockButton(
         }
         if (badge != null) {
             Box(
-                Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-4).dp).background(if (accentBadge) colors.accentStrong else colors.surfaceActive, RoundedCornerShape(9.dp)).widthIn(min = 18.dp).padding(horizontal = 5.dp),
+                Modifier.align(Alignment.TopEnd).offset(x = 7.dp, y = (-7).dp)
+                    .border(1.5.dp, colors.bgElevated, RoundedCornerShape(9.dp)).padding(1.5.dp)
+                    .background(if (accentBadge) colors.accentStrong else colors.surfaceActive, RoundedCornerShape(9.dp)).widthIn(min = 18.dp).padding(horizontal = 5.dp),
                 contentAlignment = Alignment.Center
             ) { Text(badge, color = if (accentBadge) Color.White else colors.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center) }
         }
@@ -531,16 +613,26 @@ private fun DockButton(
 @Composable
 private fun ReactSheet(c: MeetingController, close: () -> Unit) {
     val colors = Demo.colors
+    val haptic = rememberHaptics()
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         LazyVerticalGrid(GridCells.Fixed(6), Modifier.fillMaxWidth()) {
             items(REACTION_EMOJI) { (emoji, name) ->
                 Box(
-                    Modifier.size(52.dp).clip(Radius.m).clickable { close(); c.react(emoji) }.semantics { contentDescription = name },
+                    Modifier.size(52.dp).clip(Radius.m).clickable { close(); haptic(Haptic.Confirm); c.react(emoji) }.semantics { contentDescription = name },
                     contentAlignment = Alignment.Center
                 ) { Text(emoji, fontSize = 26.sp) }
             }
         }
-        MenuList(listOf(MenuEntry.separator(), MenuEntry(if (c.handRaised) Strings.lowerHand else Strings.raiseHand, icon = Icons.Filled.PanTool, checked = c.handRaised) { c.toggleHand() }), onDismiss = close)
+        MenuList(
+            listOf(
+                MenuEntry.separator(),
+                MenuEntry(if (c.handRaised) Strings.lowerHand else Strings.raiseHand, icon = Icons.Filled.PanTool, checked = c.handRaised) {
+                    haptic(if (c.handRaised) Haptic.ToggleOff else Haptic.ToggleOn)
+                    c.toggleHand()
+                }
+            ),
+            onDismiss = close
+        )
     }
     Spacer(Modifier.size(1.dp).background(colors.bg))
 }
@@ -581,9 +673,9 @@ private fun moreEntries(
     if (c.transcriptionActive) entries += MenuEntry(Strings.stopTranscriptionForEveryone, icon = Icons.Filled.ClosedCaptionOff) { c.stopTranscription() }
     entries += MenuEntry.separator()
     entries += MenuEntry.header(Strings.layout)
-    entries += MenuEntry(Strings.layoutSpeaker, Strings.layoutSpeakerDescription, Icons.Filled.ViewQuilt, checked = c.layout == StageLayout.Speaker) { c.layout = StageLayout.Speaker }
-    entries += MenuEntry(Strings.layoutGallery, Strings.layoutGalleryDescription, Icons.Filled.GridView, checked = c.layout == StageLayout.Gallery) { c.layout = StageLayout.Gallery }
-    entries += MenuEntry(Strings.layoutSpotlight, Strings.layoutSpotlightDescription, Icons.Filled.CenterFocusStrong, checked = c.layout == StageLayout.Spotlight) { c.layout = StageLayout.Spotlight }
+    entries += MenuEntry(Strings.layoutSpeaker, Strings.layoutSpeakerDescription, Icons.Filled.ViewQuilt, checked = c.layout == StageLayout.Speaker, choice = true) { c.layout = StageLayout.Speaker }
+    entries += MenuEntry(Strings.layoutGallery, Strings.layoutGalleryDescription, Icons.Filled.GridView, checked = c.layout == StageLayout.Gallery, choice = true) { c.layout = StageLayout.Gallery }
+    entries += MenuEntry(Strings.layoutSpotlight, Strings.layoutSpotlightDescription, Icons.Filled.CenterFocusStrong, checked = c.layout == StageLayout.Spotlight, choice = true) { c.layout = StageLayout.Spotlight }
     entries += MenuEntry.separator()
     entries += MenuEntry.header(Strings.viewSection)
     entries += MenuEntry(if (c.selfViewHidden) Strings.showSelfView else Strings.hideSelfView, icon = if (c.selfViewHidden) Icons.Filled.Visibility else Icons.Filled.VisibilityOff) { c.selfViewHidden = !c.selfViewHidden }
@@ -608,7 +700,7 @@ private fun moreEntries(
 
 private fun audioEntries(c: MeetingController, vm: DemoViewModel): List<MenuEntry> =
     listOf(MenuEntry.header(Strings.speaker)) +
-        c.audioDevices.map { device -> MenuEntry(device.label, checked = device == c.activeAudioDevice) { c.chooseAudioDevice(device) } } +
+        c.audioDevices.map { device -> MenuEntry(device.label, checked = device == c.activeAudioDevice, choice = true) { c.chooseAudioDevice(device) } } +
         listOf(
             MenuEntry.separator(),
             MenuEntry(Strings.noiseSuppression, Strings.noiseSuppressionDescription, Icons.Filled.GraphicEq, checked = vm.config.bool("noiseSuppression")) {

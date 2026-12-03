@@ -7,6 +7,9 @@ package com.amazonaws.services.chime.sdkdemo.app
 
 import android.Manifest
 import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.app.UiModeManager
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -15,6 +18,7 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.drawable.Icon
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
@@ -23,25 +27,36 @@ import android.os.IBinder
 import android.provider.Settings
 import android.util.Rational
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.annotation.RequiresApi
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.lifecycleScope
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.audio.AudioDeviceCapabilities
+import com.amazonaws.services.chime.sdkdemo.R
+import com.amazonaws.services.chime.sdkdemo.config.Strings
+import com.amazonaws.services.chime.sdkdemo.service.MeetingActions
 import com.amazonaws.services.chime.sdkdemo.service.MicrophoneService
 import com.amazonaws.services.chime.sdkdemo.ui.components.ToastStack
 import com.amazonaws.services.chime.sdkdemo.ui.screens.DevicesScreen
@@ -52,19 +67,61 @@ import com.amazonaws.services.chime.sdkdemo.ui.screens.MeetingScreen
 import com.amazonaws.services.chime.sdkdemo.ui.screens.PermissionScreen
 import com.amazonaws.services.chime.sdkdemo.ui.screens.SettingsScreen
 import com.amazonaws.services.chime.sdkdemo.ui.theme.DemoTheme
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+
+/** What the call notification and the picture-in-picture actions show. */
+private data class CallState(
+    val inMeeting: Boolean,
+    val title: String,
+    val muted: Boolean,
+    val sendingVideo: Boolean,
+    val videoDisabled: Boolean,
+    val locked: Boolean,
+    val stage: Rect?
+)
 
 class DemoActivity : ComponentActivity() {
     private val vm: DemoViewModel by viewModels()
     private var microphoneServiceStarted = false
+    private var microphoneService: MicrophoneService? = null
+    private var notificationPermissionAsked = false
 
     private val microphoneServiceConnection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName?, service: IBinder?) = Unit
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            microphoneService = (service as? MicrophoneService.MicrophoneBinder)?.getService()
+            showCallState(callState())
+        }
 
-        override fun onServiceDisconnected(name: ComponentName?) = Unit
+        override fun onServiceDisconnected(name: ComponentName?) {
+            microphoneService = null
+        }
+    }
+
+    private val meetingActionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val c = vm.controller ?: return
+            if (vm.screen !is Screen.Meeting) return
+            when (intent.action) {
+                MeetingActions.MUTE -> c.applyMute(true)
+                MeetingActions.UNMUTE -> c.applyMute(false)
+                MeetingActions.CAMERA_ON -> c.startVideo()
+                MeetingActions.CAMERA_OFF -> c.stopVideo()
+                MeetingActions.LEAVE -> {
+                    c.leave()
+                    // Leaving from the picture-in-picture window closes it rather than shrinking the Left screen into it.
+                    if (vm.inPictureInPicture) moveTaskToBack(true)
+                }
+            }
+        }
     }
 
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
         vm.onPermissionsResult(results.values.all { it })
+    }
+
+    private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) showCallState(callState())
     }
 
     private val screenCaptureLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -77,6 +134,7 @@ class DemoActivity : ComponentActivity() {
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         vm.hasPermissions = { requiredPermissions.all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED } }
@@ -88,9 +146,27 @@ class DemoActivity : ComponentActivity() {
         }
         vm.startMicrophoneService = { startMicrophoneService() }
         vm.stopMicrophoneService = { stopMicrophoneService() }
+        ContextCompat.registerReceiver(this, meetingActionReceiver, MeetingActions.filter(), ContextCompat.RECEIVER_NOT_EXPORTED)
+        // Snapshot observation keeps running while the activity is stopped, unlike recomposition.
+        lifecycleScope.launch { snapshotFlow { callState() }.collect { showCallState(it) } }
         if (savedInstanceState == null) handleLink(intent)
         setContent {
-            DemoTheme(vm.config.string("theme")) {
+            val theme = vm.config.string("theme")
+            val dark = when (theme) {
+                "dark" -> true
+                "light" -> false
+                else -> isSystemInDarkTheme()
+            }
+            // The phone stage runs under the status bar and is mostly video, so it keeps light icons.
+            val darkStatusBar = dark || vm.screen is Screen.Meeting && LocalConfiguration.current.smallestScreenWidthDp < 600
+            LaunchedEffect(dark, darkStatusBar) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { darkStatusBar },
+                    navigationBarStyle = SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { dark }
+                )
+            }
+            LaunchedEffect(theme) { applySplashNightMode(theme) }
+            DemoTheme(theme) {
                 Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
                     Content()
                 }
@@ -101,10 +177,6 @@ class DemoActivity : ComponentActivity() {
     @Composable
     private fun Content() {
         val controller = vm.controller
-        val inMeeting = vm.screen is Screen.Meeting
-        LaunchedEffect(inMeeting) {
-            if (supportsPip() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setPictureInPictureParams(pipParams())
-        }
         BackHandler(vm.screen !is Screen.Join) {
             when (vm.screen) {
                 is Screen.Meeting -> if (supportsPip()) enterPip() else moveTaskToBack(true)
@@ -116,7 +188,7 @@ class DemoActivity : ComponentActivity() {
             is Screen.Join -> JoinScreen(vm)
             is Screen.Permission -> PermissionScreen(vm, screen.blocked, ::openAppSettings)
             is Screen.Devices -> if (controller != null) DevicesScreen(vm, controller, micPermission(), ::openAppSettings)
-            is Screen.Meeting -> if (controller != null) MeetingScreen(vm, controller, ::copyToClipboard, if (supportsPip()) ::enterPip else null)
+            is Screen.Meeting -> if (controller != null) MeetingScreen(vm, controller, ::copyToClipboard, ::shareLink, if (supportsPip()) ::enterPip else null)
             is Screen.Left -> LeftScreen(vm, screen.reason)
             is Screen.Failed -> FailedScreen(vm, screen.joinStage, screen.message)
         }
@@ -147,16 +219,88 @@ class DemoActivity : ComponentActivity() {
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Join link", text))
     }
 
-    private fun supportsPip() = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    private fun shareLink(text: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_TITLE, Strings.joinLink)
+        startActivity(Intent.createChooser(send, Strings.shareJoinLink))
+    }
 
-    private fun pipParams(): PictureInPictureParams {
-        val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(9, 16))
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(vm.screen is Screen.Meeting)
+    /** Lets the system splash match a forced app theme on the next cold start. */
+    private fun applySplashNightMode(theme: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val mode = when (theme) {
+            "dark" -> UiModeManager.MODE_NIGHT_YES
+            "light" -> UiModeManager.MODE_NIGHT_NO
+            else -> UiModeManager.MODE_NIGHT_AUTO
+        }
+        getSystemService(UiModeManager::class.java)?.setApplicationNightMode(mode)
+    }
+
+    private fun callState(): CallState {
+        val c = vm.controller
+        return CallState(
+            inMeeting = vm.screen is Screen.Meeting && c != null,
+            title = c?.title ?: "",
+            muted = c?.muted == true,
+            sendingVideo = c?.sendingVideo == true,
+            videoDisabled = c?.videoDisabled != false,
+            locked = c != null && c.isReplica && !c.promoted,
+            stage = vm.stageBounds
+        )
+    }
+
+    private fun showCallState(state: CallState) {
+        if (microphoneServiceStarted && state.inMeeting) microphoneService?.update(state.title, state.muted, !state.locked)
+        if (supportsPip()) setPictureInPictureParams(pipParams(state))
+    }
+
+    private fun supportsPip() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun pipParams(state: CallState = callState()): PictureInPictureParams {
+        val stage = state.stage?.takeIf { it.width > 0f && it.height > 0f }
+        val landscape = stage != null && stage.width > stage.height
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(if (landscape) Rational(16, 9) else Rational(9, 16))
+            .setActions(if (state.inMeeting) pipActions(state).take(maxNumPictureInPictureActions) else emptyList())
+        if (stage != null) builder.setSourceRectHint(sourceRectHint(stage, if (landscape) 16f / 9f else 9f / 16f))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(state.inMeeting)
         return builder.build()
     }
 
+    /** The centred part of the stage with the window's aspect ratio, so the enter animation does not jump. */
+    private fun sourceRectHint(stage: Rect, ratio: Float): android.graphics.Rect {
+        var width = stage.width
+        var height = width / ratio
+        if (height > stage.height) {
+            height = stage.height
+            width = height * ratio
+        }
+        val left = stage.left + (stage.width - width) / 2
+        val top = stage.top + (stage.height - height) / 2
+        return android.graphics.Rect(left.roundToInt(), top.roundToInt(), (left + width).roundToInt(), (top + height).roundToInt())
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun pipActions(state: CallState): List<RemoteAction> {
+        fun action(icon: Int, label: String, action: String, enabled: Boolean = true) =
+            RemoteAction(Icon.createWithResource(this, icon), label, label, MeetingActions.pendingIntent(this, action)).apply { isEnabled = enabled }
+        return listOf(
+            if (state.muted) {
+                action(R.drawable.ic_mic_off, Strings.unmute, MeetingActions.UNMUTE, !state.locked)
+            } else {
+                action(R.drawable.ic_mic, Strings.mute, MeetingActions.MUTE, !state.locked)
+            },
+            if (state.sendingVideo) {
+                action(R.drawable.ic_videocam, Strings.stopVideo, MeetingActions.CAMERA_OFF)
+            } else {
+                action(R.drawable.ic_videocam_off, Strings.startVideo, MeetingActions.CAMERA_ON, !state.videoDisabled && !state.locked)
+            },
+            action(R.drawable.ic_leave, Strings.leave, MeetingActions.LEAVE)
+        )
+    }
+
     private fun enterPip() {
-        enterPictureInPictureMode(pipParams())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) enterPictureInPictureMode(pipParams())
     }
 
     override fun onUserLeaveHint() {
@@ -166,7 +310,7 @@ class DemoActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (supportsPip() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setPictureInPictureParams(pipParams())
+        if (supportsPip()) setPictureInPictureParams(pipParams())
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
@@ -175,22 +319,38 @@ class DemoActivity : ComponentActivity() {
     }
 
     private fun startMicrophoneService() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || microphoneServiceStarted || !micPermission()) return
-        val intent = Intent(this, MicrophoneService::class.java)
-        startForegroundService(intent)
+        // A microphone foreground service needs the microphone permission on API 34 and later.
+        if (microphoneServiceStarted || !micPermission()) return
+        val intent = MicrophoneService.startIntent(this, vm.controller?.title ?: "")
+        ContextCompat.startForegroundService(this, intent)
         bindService(intent, microphoneServiceConnection, Context.BIND_AUTO_CREATE)
         microphoneServiceStarted = true
+        // Requested after the service starts, while the app is still in the foreground.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationPermissionAsked &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionAsked = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     private fun stopMicrophoneService() {
         if (!microphoneServiceStarted) return
         unbindService(microphoneServiceConnection)
         stopService(Intent(this, MicrophoneService::class.java))
+        microphoneService = null
         microphoneServiceStarted = false
     }
 
     override fun onDestroy() {
+        unregisterReceiver(meetingActionReceiver)
         if (isFinishing) stopMicrophoneService()
         super.onDestroy()
+    }
+
+    companion object {
+        // The scrims enableEdgeToEdge() uses by default for three-button navigation.
+        private val LIGHT_SCRIM = android.graphics.Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
+        private val DARK_SCRIM = android.graphics.Color.argb(0x80, 0x1b, 0x1b, 0x1b)
     }
 }

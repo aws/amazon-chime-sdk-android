@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Rect
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.gl.DefaultEglCoreFactory
@@ -75,6 +76,9 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var chosenAudioDevice by mutableStateOf<MediaDevice?>(null)
     var inPictureInPicture by mutableStateOf(false)
+
+    /** The stage in window coordinates, for the picture-in-picture enter animation. */
+    var stageBounds by mutableStateOf<Rect?>(null)
 
     var hasPermissions: () -> Boolean = { true }
     var hasMicPermission: () -> Boolean = { true }
@@ -236,7 +240,7 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 AudioTools.micTest { micTestLabel = it }
             } catch (e: Exception) {
-                toasts.show(Strings.micTestFailed(e.message ?: "Recording failed."))
+                toasts.show(Strings.micTestFailed(e.message ?: Strings.recordingFailed))
             } finally {
                 micTestLabel = null
                 micTesting = false

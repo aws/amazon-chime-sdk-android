@@ -5,6 +5,7 @@
 
 package com.amazonaws.services.chime.sdkdemo.ui.screens
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,11 +30,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.MicNone
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.NetworkWifi1Bar
 import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -56,7 +59,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -65,6 +71,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,25 +88,28 @@ import com.amazonaws.services.chime.sdkdemo.ui.components.Avatar
 import com.amazonaws.services.chime.sdkdemo.ui.components.ButtonKind
 import com.amazonaws.services.chime.sdkdemo.ui.components.DemoButton
 import com.amazonaws.services.chime.sdkdemo.ui.components.DemoTextField
+import com.amazonaws.services.chime.sdkdemo.ui.components.Haptic
 import com.amazonaws.services.chime.sdkdemo.ui.components.Segmented
+import com.amazonaws.services.chime.sdkdemo.ui.components.rememberHaptics
 import com.amazonaws.services.chime.sdkdemo.ui.theme.Demo
 import com.amazonaws.services.chime.sdkdemo.ui.theme.Radius
 import com.amazonaws.services.chime.sdkdemo.ui.theme.SpeakerColors
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 import kotlin.math.roundToLong
 
 enum class Panel { People, Chat, Transcript, Metrics }
 
 @Composable
-fun PanelHeader(title: String, closeLabel: String, badge: String? = null, onClose: () -> Unit) {
+fun PanelHeader(title: String, closeLabel: String, badge: String? = null, badgeDescription: String? = null, onClose: () -> Unit) {
     val colors = Demo.colors
     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, color = colors.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         if (badge != null) {
             Spacer(Modifier.size(8.dp))
-            Box(Modifier.background(colors.surfaceActive, RoundedCornerShape(9.dp)).padding(horizontal = 6.dp)) { Text(badge, color = colors.text, fontSize = 11.sp) }
+            Box(
+                Modifier.background(colors.surfaceActive, RoundedCornerShape(9.dp)).padding(horizontal = 6.dp)
+                    .then(if (badgeDescription != null) Modifier.clearAndSetSemantics { contentDescription = badgeDescription } else Modifier)
+            ) { Text(badge, color = colors.text, fontSize = 11.sp) }
         }
         Spacer(Modifier.weight(1f))
         IconButton(onClick = onClose) { Icon(Icons.Filled.Close, closeLabel, tint = colors.textMuted) }
@@ -113,7 +124,10 @@ fun PeoplePanel(c: MeetingController, config: DemoConfig, onClose: () -> Unit) {
     val count = c.participants.values.count { !it.isContent }
     val hands = c.participants.values.count { it.handRaised }
     Column(Modifier.fillMaxSize()) {
-        PanelHeader(Strings.people, Strings.closePanel(Strings.people), if (count > 0) "$count" + if (hands > 0) "  ✋ $hands" else "" else null, onClose)
+        PanelHeader(
+            Strings.people, Strings.closePanel(Strings.people), if (count > 0) "$count" + if (hands > 0) "  ✋ $hands" else "" else null,
+            badgeDescription = Strings.peopleCount(count, hands), onClose = onClose
+        )
         LazyColumn(Modifier.fillMaxSize().padding(6.dp)) {
             items(people, key = { it.attendeeId }) { p ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -153,6 +167,7 @@ fun PeoplePanel(c: MeetingController, config: DemoConfig, onClose: () -> Unit) {
 @Composable
 fun ChatPanel(c: MeetingController, onClose: () -> Unit) {
     val colors = Demo.colors
+    val haptic = rememberHaptics()
     var draft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val canSend = !c.isReplica || c.promoted
@@ -160,30 +175,35 @@ fun ChatPanel(c: MeetingController, onClose: () -> Unit) {
         if (c.chat.isNotEmpty()) listState.animateScrollToItem(c.chat.size - 1)
         c.markChatRead()
     }
-    val time = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val context = LocalContext.current
+    // Follows the device's 12/24-hour setting.
+    val time = remember(context) { DateFormat.getTimeFormat(context) }
     Column(Modifier.fillMaxSize()) {
         PanelHeader(Strings.chat, Strings.closePanel(Strings.chat), onClose = onClose)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp), state = listState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (c.chat.isEmpty()) {
-                item { Text(Strings.chatEmpty, color = colors.textMuted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 16.dp)) }
+        if (c.chat.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                Text(Strings.chatEmpty, color = colors.textMuted, fontSize = 13.sp, textAlign = TextAlign.Center)
             }
-            items(c.chat.size) { index ->
-                val message = c.chat[index]
-                val previous = c.chat.getOrNull(index - 1)
-                val groupStart = previous == null || previous.senderAttendeeId != message.senderAttendeeId
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = if (message.isSelf) Alignment.End else Alignment.Start) {
-                    if (groupStart) {
-                        Text("${message.senderName} ${time.format(Date(message.timestampMs))}", color = colors.textMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
+        } else {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp), state = listState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                items(c.chat.size) { index ->
+                    val message = c.chat[index]
+                    val previous = c.chat.getOrNull(index - 1)
+                    val groupStart = previous == null || previous.senderAttendeeId != message.senderAttendeeId
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (message.isSelf) Alignment.End else Alignment.Start) {
+                        if (groupStart) {
+                            Text("${message.senderName} ${time.format(Date(message.timestampMs))}", color = colors.textMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
+                        }
+                        Box(
+                            Modifier
+                                .widthIn(max = 280.dp)
+                                .background(
+                                    if (message.isSelf) colors.accentStrong else colors.surfaceHover,
+                                    if (message.isSelf) RoundedCornerShape(12.dp, 12.dp, 4.dp, 12.dp) else RoundedCornerShape(12.dp, 12.dp, 12.dp, 4.dp)
+                                )
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) { Text(message.text, color = if (message.isSelf) Color.White else colors.text, fontSize = 14.sp) }
                     }
-                    Box(
-                        Modifier
-                            .widthIn(max = 280.dp)
-                            .background(
-                                if (message.isSelf) colors.accentStrong else colors.surfaceHover,
-                                if (message.isSelf) RoundedCornerShape(12.dp, 12.dp, 4.dp, 12.dp) else RoundedCornerShape(12.dp, 12.dp, 12.dp, 4.dp)
-                            )
-                            .padding(horizontal = 10.dp, vertical = 7.dp)
-                    ) { Text(message.text, color = if (message.isSelf) Color.White else colors.text, fontSize = 14.sp) }
                 }
             }
         }
@@ -195,20 +215,22 @@ fun ChatPanel(c: MeetingController, onClose: () -> Unit) {
         ) {
             items(REACTION_EMOJI) { (emoji, name) ->
                 Box(
-                    Modifier.size(48.dp).clip(Radius.m).clickable(enabled = canSend) { c.react(emoji) }.semantics { contentDescription = name },
+                    Modifier.size(48.dp).clip(Radius.m).clickable(enabled = canSend) { haptic(Haptic.Confirm); c.react(emoji) }.semantics { contentDescription = name },
                     contentAlignment = Alignment.Center
                 ) { Text(emoji, fontSize = 24.sp, modifier = Modifier.graphicsLayer { alpha = if (canSend) 1f else 0.4f }) }
             }
             item {
                 val raised = c.handRaised
-                Row(
-                    Modifier.height(40.dp).clip(Radius.m).background(if (raised) colors.accent.copy(alpha = 0.18f) else colors.surfaceHover)
-                        .clickable(enabled = canSend) { c.toggleHand() }.padding(horizontal = 12.dp).testTag("toggleHand"),
-                    verticalAlignment = Alignment.CenterVertically
+                Box(
+                    Modifier.size(48.dp).clip(Radius.m).background(if (raised) colors.accent.copy(alpha = 0.18f) else Color.Transparent)
+                        .clickable(enabled = canSend, onClickLabel = if (raised) Strings.lowerHand else Strings.raiseHand) {
+                            haptic(if (raised) Haptic.ToggleOff else Haptic.ToggleOn)
+                            c.toggleHand()
+                        }
+                        .testTag("toggleHand").semantics { contentDescription = if (raised) Strings.lowerHand else Strings.raiseHand },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Filled.PanTool, null, Modifier.size(18.dp), tint = if (raised) colors.accent else colors.textMuted)
-                    Spacer(Modifier.size(6.dp))
-                    Text(if (raised) Strings.lowerHand else Strings.raiseHand, color = if (raised) colors.accent else colors.text, fontSize = 13.sp)
+                    Icon(Icons.Filled.PanTool, null, Modifier.size(22.dp), tint = if (raised) colors.accent else colors.textMuted)
                 }
             }
         }
@@ -216,7 +238,8 @@ fun ChatPanel(c: MeetingController, onClose: () -> Unit) {
             DemoTextField(
                 draft, { draft = it }, Modifier.weight(1f).heightIn(max = 120.dp),
                 placeholder = if (canSend) Strings.messageEveryone else Strings.replicaCannotSend, tag = "editChat",
-                imeAction = ImeAction.Send, onDone = { c.sendChat(draft); draft = "" }, singleLine = false, enabled = canSend
+                imeAction = ImeAction.Send, onDone = { c.sendChat(draft); draft = "" }, singleLine = false, enabled = canSend,
+                capitalization = KeyboardCapitalization.Sentences
             )
             IconButton(onClick = { c.sendChat(draft); draft = "" }, enabled = canSend && draft.isNotBlank()) {
                 Icon(Icons.Filled.Send, Strings.send, tint = colors.accent)
@@ -233,17 +256,23 @@ fun TranscriptPanel(c: MeetingController, onClose: () -> Unit) {
     LaunchedEffect(count) { if (count > 0) listState.animateScrollToItem(count - 1) }
     Column(Modifier.fillMaxSize()) {
         PanelHeader(Strings.transcript, Strings.closePanel(Strings.transcript), onClose = onClose)
-        LazyColumn(Modifier.fillMaxSize().padding(12.dp), state = listState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            items(c.transcriptStatus.size) { Text(c.transcriptStatus[it], color = colors.textMuted, fontSize = 11.sp) }
-            items(c.transcript.size) { index ->
-                val line = c.transcript[index]
-                Text(
-                    buildAnnotatedString {
-                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = colors.textMuted)) { append("${line.name}: ") }
-                        append(line.text)
-                    },
-                    color = if (line.partial) colors.textMuted else colors.text, fontSize = 13.sp
-                )
+        if (count == 0) {
+            Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                Text(Strings.transcriptEmpty, color = colors.textMuted, fontSize = 13.sp, textAlign = TextAlign.Center)
+            }
+        } else {
+            LazyColumn(Modifier.fillMaxSize().padding(12.dp), state = listState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                items(c.transcriptStatus.size) { Text(c.transcriptStatus[it], color = colors.textMuted, fontSize = 11.sp) }
+                items(c.transcript.size) { index ->
+                    val line = c.transcript[index]
+                    Text(
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = colors.textMuted)) { append("${line.name}: ") }
+                            append(line.text)
+                        },
+                        color = if (line.partial) colors.textMuted else colors.text, fontSize = 13.sp
+                    )
+                }
             }
         }
     }
@@ -286,7 +315,7 @@ fun MetricsPanel(c: MeetingController, onClose: () -> Unit) {
     var tab by remember { mutableStateOf(METRIC_TABS.first().first) }
     Column(Modifier.fillMaxSize()) {
         PanelHeader(Strings.mediaMetrics, Strings.closePanel(Strings.mediaMetrics), onClose = onClose)
-        Segmented(METRIC_TABS.map { it.first to it.first }, tab, { tab = it }, Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp))
+        Segmented(METRIC_TABS.map { it.first to it.first }, tab, { tab = it }, Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), role = Role.Tab)
         val specs = METRIC_TABS.first { it.first == tab }.second
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(specs, key = { it.title + it.unit + it.series.first().metric.name }) { ChartCard(c, it) }
@@ -356,18 +385,22 @@ private fun ChartCard(c: MeetingController, spec: ChartSpec) {
 }
 
 @Composable
-fun MeetingDetails(c: MeetingController, config: DemoConfig, onCopy: () -> Unit) {
+fun MeetingDetails(c: MeetingController, config: DemoConfig, onCopy: () -> Unit, onShare: () -> Unit) {
     val colors = Demo.colors
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(Strings.meetingDetails, color = colors.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         DetailRow(Strings.title, c.title)
-        DetailRow(Strings.mediaRegion, regionName(c.joinInfo.mediaRegion) + if (regionName(c.joinInfo.mediaRegion) != c.joinInfo.mediaRegion) " (${c.joinInfo.mediaRegion})" else "")
+        val region = c.joinInfo.mediaRegion
+        DetailRow(Strings.mediaRegion, regionName(region) + if (regionName(region) != region) " · $region" else "")
         if (config.bool("developerMode")) {
             DetailRow(Strings.meetingId, c.joinInfo.configuration.meetingId, mono = true)
             DetailRow(Strings.yourAttendeeId, c.selfAttendeeId, mono = true)
         }
         DetailRow(Strings.joinLink, config.shareUrl(), mono = true)
-        DemoButton(Strings.copyJoinLink, onCopy, kind = ButtonKind.Primary)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DemoButton(Strings.shareLink, onShare, kind = ButtonKind.Primary, icon = Icons.Filled.Share)
+            DemoButton(Strings.copyJoinLink, onCopy, kind = ButtonKind.Ghost, icon = Icons.Filled.ContentCopy)
+        }
         Spacer(Modifier.size(12.dp))
     }
 }
@@ -391,8 +424,8 @@ fun CaptionsBar(c: MeetingController, config: DemoConfig, onClick: () -> Unit, m
         else -> 15.sp
     }
     Column(
-        modifier.widthIn(max = 900.dp).background(colors.mediaScrimStrong, RoundedCornerShape(10.dp)).padding(horizontal = 14.dp, vertical = 8.dp)
-            .then(Modifier),
+        modifier.widthIn(max = 900.dp).clip(RoundedCornerShape(10.dp)).background(colors.mediaScrimStrong)
+            .clickable(onClickLabel = Strings.transcript, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         lines.forEach { line ->
