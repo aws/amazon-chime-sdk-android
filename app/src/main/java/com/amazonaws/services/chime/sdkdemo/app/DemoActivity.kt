@@ -35,6 +35,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -67,6 +68,7 @@ import com.amazonaws.services.chime.sdkdemo.ui.screens.LeftScreen
 import com.amazonaws.services.chime.sdkdemo.ui.screens.MeetingScreen
 import com.amazonaws.services.chime.sdkdemo.ui.screens.PermissionScreen
 import com.amazonaws.services.chime.sdkdemo.ui.screens.SettingsScreen
+import com.amazonaws.services.chime.sdkdemo.ui.theme.Demo
 import com.amazonaws.services.chime.sdkdemo.ui.theme.DemoTheme
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -187,6 +189,12 @@ class DemoActivity : ComponentActivity() {
                 else -> vm.backToJoin()
             }
         }
+        if (vm.inPictureInPicture && vm.screen !is Screen.Meeting) {
+            // The meeting ended while in picture in picture: there is no video left, so the window closes.
+            Box(Modifier.fillMaxSize().background(Demo.colors.bg))
+            LaunchedEffect(Unit) { moveTaskToBack(true) }
+            return
+        }
         when (val screen = vm.screen) {
             is Screen.Join -> JoinScreen(vm)
             is Screen.Permission -> PermissionScreen(vm, screen.blocked, ::openAppSettings)
@@ -198,7 +206,8 @@ class DemoActivity : ComponentActivity() {
         if (vm.screen !is Screen.Meeting) {
             Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 8.dp), contentAlignment = Alignment.TopCenter) { ToastStack(vm.toasts) }
         }
-        if (vm.settingsTab != null) SettingsScreen(vm, vm.screen is Screen.Meeting, ::copyToClipboard)
+        // Picture in picture shows the meeting screen's video only: no toasts there, and no Settings.
+        if (vm.settingsTab != null && !vm.inPictureInPicture) SettingsScreen(vm, vm.screen is Screen.Meeting, ::copyToClipboard)
     }
 
     override fun onNewIntent(intent: Intent) {

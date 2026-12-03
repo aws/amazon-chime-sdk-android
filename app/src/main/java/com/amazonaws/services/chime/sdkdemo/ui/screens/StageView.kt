@@ -72,13 +72,41 @@ import com.amazonaws.services.chime.sdkdemo.ui.components.Avatar
 import com.amazonaws.services.chime.sdkdemo.ui.components.TileVideo
 import com.amazonaws.services.chime.sdkdemo.ui.theme.Demo
 
-// Picture in picture is too small for a layout, so it shows one tile: the featured video, else the first remote, else yourself.
+/**
+ * Picture in picture is video only, with no names or controls: the featured remote video (else the first remote one)
+ * with your camera inset in the corner, else your own video, else a plain avatar.
+ */
 @Composable
 fun PictureInPictureStage(c: MeetingController, config: DemoConfig, modifier: Modifier = Modifier) {
     val model = Stage.model(c)
-    val item = model.featured ?: model.others.firstOrNull() ?: model.self
-    Box(modifier.background(Demo.colors.bgSunken)) {
-        if (item == null) EmptyStage() else Tile(c, config, item, Modifier.fillMaxSize(), RectangleShape, featured = true, onTileMenu = {}, menu = false)
+    val remote = (model.featured as? StageItem.Video)?.tile?.takeIf { !it.isLocal }
+        ?: model.others.firstNotNullOfOrNull { (it as? StageItem.Video)?.tile?.takeIf { tile -> !tile.isLocal } }
+    val self = (model.self as? StageItem.Video)?.tile
+    val mirrorSelf = c.camera.isFrontFacing && config.bool("mirrorSelfView")
+    BoxWithConstraints(modifier.background(Demo.colors.tileBg)) {
+        when {
+            remote != null -> {
+                TileVideo(c.audioVideo, remote.tileId, mirror = false, fit = remote.isContent, modifier = Modifier.fillMaxSize())
+                if (self != null) {
+                    TileVideo(
+                        c.audioVideo, self.tileId, mirror = mirrorSelf, fit = false,
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).width(maxWidth * 0.28f)
+                            .aspectRatio(if (maxHeight > maxWidth) 3f / 4f else 16f / 9f)
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                    )
+                }
+            }
+            self != null -> TileVideo(c.audioVideo, self.tileId, mirror = mirrorSelf, fit = false, modifier = Modifier.fillMaxSize())
+            else -> {
+                val person = (model.featured as? StageItem.Avatar ?: model.others.firstOrNull() as? StageItem.Avatar ?: model.self as? StageItem.Avatar)?.participant
+                if (person != null) {
+                    val size = (minOf(maxWidth, maxHeight) * 0.4f).coerceIn(40.dp, 120.dp)
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Avatar(person.attendeeId, person.name, size, fontSize = (size.value * 0.36f).toInt())
+                    }
+                }
+            }
+        }
     }
 }
 
