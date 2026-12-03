@@ -1,3 +1,8 @@
+## [Unreleased]
+
+### Changed
+* [Demo] Rebuilt the demo app in Jetpack Compose with the browser demo's flow: a join screen that looks the meeting up as you type, a device check with camera preview, microphone test, test tone and connection check, and a meeting screen with Speaker, Gallery and Spotlight layouts, People and Chat panels, reactions, raised hands, live captions, picture-in-picture and a leave dialog. Chat and reactions interoperate with the browser demo.
+
 ## [0.25.5] - 2026-08-25
 
 ### Changed
