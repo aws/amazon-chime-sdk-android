@@ -89,6 +89,9 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
     var startMicrophoneService: () -> Unit = {}
     var stopMicrophoneService: () -> Unit = {}
 
+    /** Mute and camera as they were when the last meeting ended, for Rejoin. */
+    private var leftMuted: Boolean? = null
+    private var leftCameraOn: Boolean? = null
     private var lookupJob: Job? = null
     private var checkJob: Job? = null
     private var meterJob: Job? = null
@@ -309,6 +312,10 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
     // Meeting
 
     fun onMeetingLeft(reason: LeftReason) {
+        controller?.let {
+            leftMuted = if (it.micAvailable) it.muted else config.bool("joinMuted")
+            leftCameraOn = it.cameraOnAtLeave
+        }
         stopMicrophoneService()
         controller?.release()
         controller = null
@@ -334,7 +341,8 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
                 val info = api.join(joinRequest())
                 val c = newController(info)
                 controller = c
-                c.join(config.bool("joinMuted"), config.bool("cameraOnAtJoin") && hasPermissions(), null)
+                val audio = config.rememberedDevice("audio")?.let { label -> c.audioDevices.firstOrNull { it.label == label } }
+                c.join(leftMuted ?: config.bool("joinMuted"), leftCameraOn ?: (config.bool("cameraOnAtJoin") && hasPermissions()), audio)
                 startMicrophoneService()
                 applyBackground()
                 screen = Screen.Meeting

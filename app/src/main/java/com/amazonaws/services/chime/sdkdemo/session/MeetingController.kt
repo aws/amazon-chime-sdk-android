@@ -176,6 +176,10 @@ class MeetingController(
     var playbackMuted by mutableStateOf(false)
         private set
 
+    /** Whether the camera was on, or only paused while the app was in the background, when the session stopped. */
+    var cameraOnAtLeave = false
+        private set
+
     /** False when the meeting was joined listen-only because the app has no microphone permission. */
     var micAvailable by mutableStateOf(true)
         private set
@@ -320,6 +324,7 @@ class MeetingController(
             sessionStatus.statusCode == MeetingSessionStatusCode.AudioJoinedFromAnotherDevice -> LeftReason.Removed
             else -> LeftReason.Disconnected
         }
+        cameraOnAtLeave = sendingVideo || resumeSending
         stopScreenShare()
         camera.stop()
         sendingVideo = false
