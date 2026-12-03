@@ -72,6 +72,16 @@ import com.amazonaws.services.chime.sdkdemo.ui.components.Avatar
 import com.amazonaws.services.chime.sdkdemo.ui.components.TileVideo
 import com.amazonaws.services.chime.sdkdemo.ui.theme.Demo
 
+// Picture in picture is too small for a layout, so it shows one tile: the featured video, else the first remote, else yourself.
+@Composable
+fun PictureInPictureStage(c: MeetingController, config: DemoConfig, modifier: Modifier = Modifier) {
+    val model = Stage.model(c)
+    val item = model.featured ?: model.others.firstOrNull() ?: model.self
+    Box(modifier.background(Demo.colors.bgSunken)) {
+        if (item == null) EmptyStage() else Tile(c, config, item, Modifier.fillMaxSize(), RectangleShape, featured = true, onTileMenu = {}, menu = false)
+    }
+}
+
 /** The video area: featured tile, side tiles, your floating tile in a 1:1 call, or an even grid. */
 @Composable
 fun StageView(
@@ -171,7 +181,8 @@ fun Tile(
     shape: androidx.compose.ui.graphics.Shape,
     featured: Boolean = false,
     onTileMenu: (StageItem) -> Unit,
-    overlayPadding: PaddingValues = PaddingValues(0.dp)
+    overlayPadding: PaddingValues = PaddingValues(0.dp),
+    menu: Boolean = true
 ) {
     val colors = Demo.colors
     val participant = c.participants[item.attendeeId] ?: c.participants[item.attendeeId.substringBefore("#")]
@@ -245,7 +256,7 @@ fun Tile(
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.TopStart).padding(start = 6.dp, top = 6.dp, end = 52.dp)
                 )
             }
-            if (item is StageItem.Video) {
+            if (item is StageItem.Video && menu) {
                 Box(
                     Modifier.align(Alignment.TopEnd).size(48.dp).clickable { onTileMenu(item) }.semantics { contentDescription = Strings.videoTileOptions },
                     contentAlignment = Alignment.Center

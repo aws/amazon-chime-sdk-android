@@ -198,7 +198,7 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
     }
 
     if (vm.inPictureInPicture) {
-        StageView(c, config, compact = true, onTileMenu = {}, modifier = Modifier.fillMaxSize())
+        PictureInPictureStage(c, config, Modifier.fillMaxSize())
         return
     }
 
