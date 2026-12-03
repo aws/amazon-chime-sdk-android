@@ -112,6 +112,8 @@ object Strings {
     const val speaking = "Speaking"
     const val microphoneOn = "Microphone on"
     const val audioOptions = "Audio options"
+    const val cameraOptions = "Camera options"
+    const val applyBackgroundEffects = "Apply background effects"
     const val endMeetingForEveryone = "End meeting for everyone"
     const val promote = "Promote to the primary meeting"
     const val demote = "Demote from the primary meeting"

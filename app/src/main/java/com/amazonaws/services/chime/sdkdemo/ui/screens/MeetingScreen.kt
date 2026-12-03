@@ -57,6 +57,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.ChatBubbleOutline
@@ -156,6 +157,7 @@ private sealed class Sheet {
     object React : Sheet()
     object More : Sheet()
     object Audio : Sheet()
+    object Camera : Sheet()
     object Details : Sheet()
     data class TileOptions(val item: StageItem) : Sheet()
 }
@@ -323,8 +325,9 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
             val close = { sheet = null }
             when (current) {
                 Sheet.React -> ReactSheet(c, close)
-                Sheet.More -> MenuList(moreEntries(c, vm, enterPip, phone = compact, onPanel = { panel = it }, onDetails = { sheet = Sheet.Details }, onAudio = { sheet = Sheet.Audio }, onEnd = { leaveDialog = true }), onDismiss = close)
+                Sheet.More -> MenuList(moreEntries(c, vm, enterPip, phone = compact, onPanel = { panel = it }, onDetails = { sheet = Sheet.Details }, onAudio = { sheet = Sheet.Audio }, onCamera = { sheet = Sheet.Camera }, onEnd = { leaveDialog = true }), onDismiss = close)
                 Sheet.Audio -> MenuList(audioEntries(c, vm), onDismiss = close)
+                Sheet.Camera -> MenuList(cameraEntries(c, vm), onDismiss = close)
                 Sheet.Details -> MeetingDetails(c, config, onCopy = { vm.copyJoinLink(copy) }, onShare = { share(config.shareUrl()) })
                 is Sheet.TileOptions -> MenuList(tileEntries(c, vm, current.item), onDismiss = close)
             }
@@ -645,12 +648,14 @@ private fun moreEntries(
     onPanel: (Panel) -> Unit,
     onDetails: () -> Unit,
     onAudio: () -> Unit,
+    onCamera: () -> Unit,
     onEnd: () -> Unit
 ): List<MenuEntry> {
     val config = vm.config
     val entries = mutableListOf(MenuEntry.header(Strings.meetingSection))
     entries += MenuEntry(Strings.meetingDetails, icon = Icons.Filled.Info, onClick = onDetails)
     entries += MenuEntry(Strings.audioOptions, icon = Icons.Filled.VolumeUp, onClick = onAudio)
+    if (!c.videoDisabled) entries += MenuEntry(Strings.cameraOptions, icon = Icons.Filled.Videocam, onClick = onCamera)
     if (phone) {
         val disabledForReplica = c.isReplica && !c.promoted
         entries += MenuEntry(
@@ -707,6 +712,19 @@ private fun audioEntries(c: MeetingController, vm: DemoViewModel): List<MenuEntr
                 c.setNoiseSuppression(!vm.config.bool("noiseSuppression"))
             },
             MenuEntry(Strings.muteIncomingAudio, icon = Icons.Filled.VolumeOff, checked = c.playbackMuted) { c.togglePlaybackMute() }
+        )
+
+private fun cameraEntries(c: MeetingController, vm: DemoViewModel): List<MenuEntry> =
+    listOf(MenuEntry.header(Strings.camera)) +
+        c.camera.devices().map { device ->
+            MenuEntry(cameraLabel(device), checked = device == c.camera.device, choice = true) {
+                c.camera.select(device)
+                vm.config.rememberDevice("video", device.id ?: device.label)
+            }
+        } +
+        listOf(
+            MenuEntry.separator(),
+            MenuEntry(Strings.applyBackgroundEffects, icon = Icons.Filled.AutoAwesome) { vm.settingsTab = "video" }
         )
 
 private fun tileEntries(c: MeetingController, vm: DemoViewModel, item: StageItem): List<MenuEntry> {
