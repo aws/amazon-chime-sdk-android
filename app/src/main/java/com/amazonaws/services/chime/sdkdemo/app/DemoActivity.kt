@@ -144,7 +144,7 @@ class DemoActivity : ComponentActivity() {
         vm.requestPermissions = { permissionLauncher.launch(requiredPermissions) }
         vm.requestScreenCapture = {
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
+            screenCaptureLauncher.launch(manager.createScreenCaptureIntent().addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION))
         }
         vm.openAppSettings = { openAppSettings() }
         vm.startMicrophoneService = { startMicrophoneService() }
@@ -213,7 +213,7 @@ class DemoActivity : ComponentActivity() {
     private fun micPermission() = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     private fun openAppSettings() {
-        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION))
     }
 
     private fun copyToClipboard(text: String) {
@@ -222,7 +222,7 @@ class DemoActivity : ComponentActivity() {
 
     private fun shareLink(text: String) {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_TITLE, Strings.joinLink)
-        startActivity(Intent.createChooser(send, Strings.shareJoinLink))
+        startActivity(Intent.createChooser(send, Strings.shareJoinLink).addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION))
     }
 
     /** Lets the system splash match a forced app theme on the next cold start. */
@@ -303,12 +303,17 @@ class DemoActivity : ComponentActivity() {
     }
 
     private fun enterPip() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) enterPictureInPictureMode(pipParams())
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        vm.closeOverlays()
+        enterPictureInPictureMode(pipParams())
     }
 
+    // Activities the app starts itself carry FLAG_ACTIVITY_NO_USER_ACTION, so this runs only for Home and Recents.
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (vm.screen is Screen.Meeting && supportsPip() && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) enterPip()
+        if (vm.screen !is Screen.Meeting || !supportsPip()) return
+        vm.closeOverlays()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) enterPip()
     }
 
     override fun onStart() {
@@ -329,6 +334,7 @@ class DemoActivity : ComponentActivity() {
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (isInPictureInPictureMode) vm.closeOverlays()
         vm.inPictureInPicture = isInPictureInPictureMode
     }
 

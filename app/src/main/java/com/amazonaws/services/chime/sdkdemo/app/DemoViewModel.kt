@@ -78,6 +78,10 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
     var chosenAudioDevice by mutableStateOf<MediaDevice?>(null)
     var inPictureInPicture by mutableStateOf(false)
 
+    /** Counts requests to close the meeting's sheets and dialogs, which cannot show in picture in picture. */
+    var overlayCloses by mutableIntStateOf(0)
+        private set
+
     /** The stage in window coordinates, for the picture-in-picture enter animation. */
     var stageBounds by mutableStateOf<Rect?>(null)
 
@@ -359,6 +363,11 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
     fun copyJoinLink(copy: (String) -> Unit) {
         copy(config.shareUrl())
         toasts.show(Strings.joinLinkCopied, 2500)
+    }
+
+    fun closeOverlays() {
+        settingsTab = null
+        overlayCloses++
     }
 
     fun resetSettings() {

@@ -190,6 +190,10 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
         }
     }
     LaunchedEffect(panel) { c.chatOpen = panel == Panel.Chat }
+    LaunchedEffect(vm.overlayCloses) {
+        sheet = null
+        leaveDialog = null
+    }
     androidx.activity.compose.BackHandler(panel != null) { panel = null }
     var captionsShown by remember { mutableStateOf(false) }
     LaunchedEffect(c.captionsUpdatedAtMs) {
