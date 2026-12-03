@@ -84,6 +84,7 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
     var hasMicPermission: () -> Boolean = { true }
     var requestPermissions: () -> Unit = {}
     var requestScreenCapture: () -> Unit = {}
+    var openAppSettings: () -> Unit = {}
     var startMicrophoneService: () -> Unit = {}
     var stopMicrophoneService: () -> Unit = {}
 
@@ -277,7 +278,14 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
         stopMeter()
         val cameraOn = c.camera.isOn && !c.videoDisabled
         if (!cameraOn) c.camera.stop()
-        c.join(config.bool("joinMuted"), cameraOn, chosenAudioDevice)
+        try {
+            c.join(config.bool("joinMuted"), cameraOn, chosenAudioDevice)
+        } catch (e: Exception) {
+            c.release()
+            controller = null
+            screen = Screen.Failed(true, e.message ?: e.toString())
+            return
+        }
         startMicrophoneService()
         screen = Screen.Meeting
     }
@@ -315,6 +323,8 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
                 applyBackground()
                 screen = Screen.Meeting
             } catch (e: Exception) {
+                controller?.release()
+                controller = null
                 screen = Screen.Failed(true, e.message ?: e.toString())
             } finally {
                 joining = false

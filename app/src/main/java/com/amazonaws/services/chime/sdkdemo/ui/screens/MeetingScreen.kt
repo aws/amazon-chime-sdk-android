@@ -513,14 +513,18 @@ private fun Dock(c: MeetingController, vm: DemoViewModel, compact: Boolean, pane
         verticalAlignment = Alignment.CenterVertically
     ) {
         DockButton(
-            if (c.muted) Strings.unmute else Strings.mute, "buttonMute",
-            state = if (c.muted) DockState.DeviceOff else DockState.Normal, enabled = !disabledForReplica, showLabel = !compact,
+            if (!c.micAvailable) Strings.microphoneBlockedLabel else if (c.muted) Strings.unmute else Strings.mute, "buttonMute",
+            state = if (c.muted || !c.micAvailable) DockState.DeviceOff else DockState.Normal, enabled = !disabledForReplica, showLabel = !compact,
             iconContent = { tint ->
-                if (c.muted) Icon(Icons.Filled.MicOff, null, Modifier.size(22.dp), tint = tint) else MicLevelIcon(me?.level ?: 0f, "", 22.dp, tint)
+                if (c.muted || !c.micAvailable) Icon(Icons.Filled.MicOff, null, Modifier.size(22.dp), tint = tint) else MicLevelIcon(me?.level ?: 0f, "", 22.dp, tint)
             }
         ) {
-            haptic(if (c.muted) Haptic.ToggleOn else Haptic.ToggleOff)
-            c.toggleMute()
+            if (!c.micAvailable) {
+                vm.toasts.show(Strings.joinedWithoutMicrophone, 8000, Strings.openSettings) { vm.openAppSettings() }
+            } else {
+                haptic(if (c.muted) Haptic.ToggleOn else Haptic.ToggleOff)
+                c.toggleMute()
+            }
         }
         val cameraLabel = if (c.sendingVideo) Strings.stopVideo else Strings.startVideo
         val effectOn = vm.config.string("backgroundEffect") != "none"

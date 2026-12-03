@@ -75,6 +75,7 @@ private data class CallState(
     val inMeeting: Boolean,
     val title: String,
     val muted: Boolean,
+    val micAvailable: Boolean,
     val sendingVideo: Boolean,
     val videoDisabled: Boolean,
     val locked: Boolean,
@@ -144,6 +145,7 @@ class DemoActivity : ComponentActivity() {
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
         }
+        vm.openAppSettings = { openAppSettings() }
         vm.startMicrophoneService = { startMicrophoneService() }
         vm.stopMicrophoneService = { stopMicrophoneService() }
         ContextCompat.registerReceiver(this, meetingActionReceiver, MeetingActions.filter(), ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -241,6 +243,7 @@ class DemoActivity : ComponentActivity() {
             inMeeting = vm.screen is Screen.Meeting && c != null,
             title = c?.title ?: "",
             muted = c?.muted == true,
+            micAvailable = c?.micAvailable != false,
             sendingVideo = c?.sendingVideo == true,
             videoDisabled = c?.videoDisabled != false,
             locked = c != null && c.isReplica && !c.promoted,
@@ -249,7 +252,7 @@ class DemoActivity : ComponentActivity() {
     }
 
     private fun showCallState(state: CallState) {
-        if (microphoneServiceStarted && state.inMeeting) microphoneService?.update(state.title, state.muted, !state.locked)
+        if (microphoneServiceStarted && state.inMeeting) microphoneService?.update(state.title, state.muted, !state.locked && state.micAvailable)
         if (supportsPip()) setPictureInPictureParams(pipParams(state))
     }
 
@@ -286,9 +289,9 @@ class DemoActivity : ComponentActivity() {
             RemoteAction(Icon.createWithResource(this, icon), label, label, MeetingActions.pendingIntent(this, action)).apply { isEnabled = enabled }
         return listOf(
             if (state.muted) {
-                action(R.drawable.ic_mic_off, Strings.unmute, MeetingActions.UNMUTE, !state.locked)
+                action(R.drawable.ic_mic_off, Strings.unmute, MeetingActions.UNMUTE, !state.locked && state.micAvailable)
             } else {
-                action(R.drawable.ic_mic, Strings.mute, MeetingActions.MUTE, !state.locked)
+                action(R.drawable.ic_mic, Strings.mute, MeetingActions.MUTE, !state.locked && state.micAvailable)
             },
             if (state.sendingVideo) {
                 action(R.drawable.ic_videocam, Strings.stopVideo, MeetingActions.CAMERA_OFF)

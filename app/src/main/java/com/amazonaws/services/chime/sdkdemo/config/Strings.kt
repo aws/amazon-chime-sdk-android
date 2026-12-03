@@ -246,6 +246,7 @@ object Strings {
         }
     const val shareLink = "Share link"
     const val shareJoinLink = "Share join link"
+    const val joinedWithoutMicrophone = "Microphone access is off, so you joined listen-only. Allow it in Settings, then rejoin."
     const val ongoingMeetingChannel = "Ongoing meeting"
     const val ongoingMeetingChannelDescription = "Shows while you are in a meeting, with mute and leave controls."
     fun ongoingMeetingText(muted: Boolean) = if (muted) "Meeting in progress · microphone muted" else "Meeting in progress"

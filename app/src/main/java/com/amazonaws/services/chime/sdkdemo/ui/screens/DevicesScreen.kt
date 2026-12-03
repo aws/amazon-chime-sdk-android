@@ -234,7 +234,7 @@ fun DevicesScreen(vm: DemoViewModel, c: MeetingController, hasMicPermission: Boo
                                     LevelBar(vm.micLevel)
                                 }
                             },
-                            MenuEntry(vm.micTestLabel ?: Strings.testMicrophone, Strings.testMicrophoneDescription, Icons.Filled.FiberManualRecord, enabled = vm.micTestLabel == null && hasMicPermission, keepOpen = true) { vm.testMicrophone() }
+                            MenuEntry(vm.micTestLabel ?: Strings.testMicrophone, if (hasMicPermission) Strings.testMicrophoneDescription else Strings.deviceAccessOff("microphone"), Icons.Filled.FiberManualRecord, enabled = vm.micTestLabel == null && hasMicPermission, keepOpen = true) { vm.testMicrophone() }
                         ),
                         onDismiss = { if (vm.micTestLabel == null) picker = null }
                     )

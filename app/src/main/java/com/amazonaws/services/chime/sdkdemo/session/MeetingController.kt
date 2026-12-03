@@ -5,8 +5,10 @@
 
 package com.amazonaws.services.chime.sdkdemo.session
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
@@ -16,6 +18,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import com.amazonaws.services.chime.sdk.meetings.analytics.EventAnalyticsObserver
 import com.amazonaws.services.chime.sdk.meetings.analytics.EventAttributes
 import com.amazonaws.services.chime.sdk.meetings.analytics.EventName
@@ -32,6 +35,7 @@ import com.amazonaws.services.chime.sdk.meetings.audiovideo.TranscriptionStatus
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.TranscriptionStatusType
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.VolumeLevel
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.VolumeUpdate
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.audio.AudioDeviceCapabilities
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.audio.AudioMode
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.audio.activespeakerdetector.ActiveSpeakerObserver
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.audio.activespeakerpolicy.DefaultActiveSpeakerPolicy
@@ -172,6 +176,10 @@ class MeetingController(
     var playbackMuted by mutableStateOf(false)
         private set
 
+    /** False when the meeting was joined listen-only because the app has no microphone permission. */
+    var micAvailable by mutableStateOf(true)
+        private set
+
     private var joinMuted = false
     private var startCameraOnJoin = false
     private var pendingAudioDevice: MediaDevice? = null
@@ -215,21 +223,23 @@ class MeetingController(
 
     // Joining and leaving
 
+    /** Starts the session; throws if the SDK refuses to start. Without the microphone permission it joins listen-only. */
     fun join(muted: Boolean, cameraOn: Boolean, audioDevice: MediaDevice?) {
         joinMuted = muted
         startCameraOnJoin = cameraOn && !videoDisabled
         pendingAudioDevice = audioDevice
+        micAvailable = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val mode = when (config.string("audioMode")) {
             "mono48k" -> AudioMode.Mono48K
             "mono16k" -> AudioMode.Mono16K
             else -> AudioMode.Stereo48K
         }
-        val timeout = config.int("reconnectTimeoutMs")
-        val audioVideoConfiguration = if (timeout != null) {
-            AudioVideoConfiguration(audioMode = mode, enableAudioRedundancy = !config.bool("disableAudioRedundancy"), reconnectTimeoutMs = timeout)
-        } else {
-            AudioVideoConfiguration(audioMode = mode, enableAudioRedundancy = !config.bool("disableAudioRedundancy"))
-        }
+        var audioVideoConfiguration = AudioVideoConfiguration(
+            audioMode = mode,
+            audioDeviceCapabilities = if (micAvailable) AudioDeviceCapabilities.InputAndOutput else AudioDeviceCapabilities.OutputOnly,
+            enableAudioRedundancy = !config.bool("disableAudioRedundancy")
+        )
+        config.int("reconnectTimeoutMs")?.let { audioVideoConfiguration = audioVideoConfiguration.copy(reconnectTimeoutMs = it) }
         joinedAtMs = System.currentTimeMillis()
         audioVideo.start(audioVideoConfiguration)
         audioVideo.startRemoteVideo()
@@ -271,10 +281,12 @@ class MeetingController(
         if (!reconnecting && !started) {
             started = true
             startedAtMs = System.currentTimeMillis()
-            if (joinMuted || isReplica) applyMute(true)
+            if (joinMuted || isReplica || !micAvailable) applyMute(true)
+            // Listen-only sends muted packets whatever the mute call returns.
+            if (!micAvailable) muted = true
             if (startCameraOnJoin && !isReplica) startVideo()
         }
-        if (config.bool("noiseSuppression") && !audioVideo.realtimeSetVoiceFocusEnabled(true)) {
+        if (micAvailable && config.bool("noiseSuppression") && !audioVideo.realtimeSetVoiceFocusEnabled(true)) {
             config.set("noiseSuppression", false)
             toasts.show(Strings.noiseSuppressionUnsupported, 6000)
         }
@@ -361,6 +373,7 @@ class MeetingController(
     fun toggleMute() = applyMute(!muted)
 
     fun applyMute(value: Boolean) {
+        if (!value && !micAvailable) return
         val ok = if (value) audioVideo.realtimeLocalMute() else audioVideo.realtimeLocalUnmute()
         if (ok) muted = value
     }
