@@ -103,6 +103,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -234,7 +235,14 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
                 if (compact) {
                     // Bottom sheet over the lower two thirds, above the dock (or the keyboard while typing).
                     val sheetBottom = maxOf(dockHeight, imeBottom)
-                    val sheetTop = (screenHeight / 3).coerceAtMost(screenHeight - sheetBottom - 240.dp).coerceAtLeast(statusTop + 8.dp)
+                    val sheetTop = (screenHeight / 3).coerceAtMost(screenHeight - sheetBottom - 200.dp).coerceAtLeast(statusTop + 8.dp)
+                    // The backdrop fades with the same timing as the slide, so both move together.
+                    androidx.compose.animation.AnimatedVisibility(panel != null, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) {
+                        Box(
+                            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))
+                                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = Strings.closePanel(Strings.panelGeneric)) { panel = null }
+                        )
+                    }
                     androidx.compose.animation.AnimatedVisibility(
                         panel != null, Modifier.align(Alignment.BottomCenter).padding(bottom = sheetBottom),
                         enter = slideInVertically(tween(250)) { it }, exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(200))
@@ -263,7 +271,7 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
             val close = { sheet = null }
             when (current) {
                 Sheet.React -> ReactSheet(c, close)
-                Sheet.More -> MenuList(moreEntries(c, vm, enterPip, onPanel = { panel = it }, onDetails = { sheet = Sheet.Details }, onAudio = { sheet = Sheet.Audio }, onEnd = { leaveDialog = true }), onDismiss = close)
+                Sheet.More -> MenuList(moreEntries(c, vm, enterPip, phone = LocalConfiguration.current.screenWidthDp < 600, onPanel = { panel = it }, onDetails = { sheet = Sheet.Details }, onAudio = { sheet = Sheet.Audio }, onEnd = { leaveDialog = true }), onDismiss = close)
                 Sheet.Audio -> MenuList(audioEntries(c, vm), onDismiss = close)
                 Sheet.Details -> MeetingDetails(c, config) { vm.copyJoinLink(copy) }
                 is Sheet.TileOptions -> MenuList(tileEntries(c, vm, current.item), onDismiss = close)
@@ -439,16 +447,18 @@ private fun Dock(c: MeetingController, vm: DemoViewModel, compact: Boolean, pane
             state = if (c.sendingVideo) DockState.Normal else DockState.DeviceOff, enabled = !c.videoDisabled && !disabledForReplica, showLabel = !compact,
             dot = effectOn, description = if (effectOn) Strings.withBackgroundEffect(cameraLabel) else cameraLabel
         ) { c.toggleVideo() }
-        DockButton(
-            if (c.sharing) Strings.stopShare else Strings.share, "buttonShare",
-            icon = if (c.sharing) Icons.Filled.StopScreenShare else Icons.Filled.ScreenShare,
-            state = if (c.sharing) DockState.FeatureOn else DockState.Normal, enabled = !c.contentDisabled && !disabledForReplica, showLabel = !compact
-        ) { if (c.sharing) c.stopScreenShare() else vm.requestScreenCapture() }
-        DockButton(
-            if (c.handRaised) Strings.reactHandRaised else Strings.react, "buttonReact",
-            icon = if (c.handRaised) Icons.Filled.PanTool else Icons.Filled.EmojiEmotions,
-            state = if (c.handRaised) DockState.FeatureOn else DockState.Normal, enabled = !disabledForReplica, showLabel = !compact
-        ) { onSheet(Sheet.React) }
+        if (!compact) {
+            DockButton(
+                if (c.sharing) Strings.stopShare else Strings.share, "buttonShare",
+                icon = if (c.sharing) Icons.Filled.StopScreenShare else Icons.Filled.ScreenShare,
+                state = if (c.sharing) DockState.FeatureOn else DockState.Normal, enabled = !c.contentDisabled && !disabledForReplica, showLabel = true
+            ) { if (c.sharing) c.stopScreenShare() else vm.requestScreenCapture() }
+            DockButton(
+                if (c.handRaised) Strings.reactHandRaised else Strings.react, "buttonReact",
+                icon = if (c.handRaised) Icons.Filled.PanTool else Icons.Filled.EmojiEmotions,
+                state = if (c.handRaised) DockState.FeatureOn else DockState.Normal, enabled = !disabledForReplica, showLabel = true
+            ) { onSheet(Sheet.React) }
+        }
         val count = c.participants.values.count { !it.isContent }
         DockButton(Strings.people, "buttonPeople", icon = Icons.Filled.People, state = if (panel == Panel.People) DockState.FeatureOn else DockState.Normal, showLabel = !compact, badge = if (count > 0) "$count" else null) { onPanel(Panel.People) }
         DockButton(Strings.chat, "buttonChat", icon = Icons.Filled.ChatBubbleOutline, state = if (panel == Panel.Chat) DockState.FeatureOn else DockState.Normal, showLabel = !compact, badge = c.unreadChat.takeIf { it > 0 }?.toString(), accentBadge = true) { onPanel(Panel.Chat) }
@@ -539,6 +549,7 @@ private fun moreEntries(
     c: MeetingController,
     vm: DemoViewModel,
     enterPip: (() -> Unit)?,
+    phone: Boolean,
     onPanel: (Panel) -> Unit,
     onDetails: () -> Unit,
     onAudio: () -> Unit,
@@ -548,6 +559,14 @@ private fun moreEntries(
     val entries = mutableListOf(MenuEntry.header(Strings.meetingSection))
     entries += MenuEntry(Strings.meetingDetails, icon = Icons.Filled.Info, onClick = onDetails)
     entries += MenuEntry(Strings.audioOptions, icon = Icons.Filled.VolumeUp, onClick = onAudio)
+    if (phone) {
+        val disabledForReplica = c.isReplica && !c.promoted
+        entries += MenuEntry(
+            if (c.sharing) Strings.stopShare else Strings.shareScreen,
+            icon = if (c.sharing) Icons.Filled.StopScreenShare else Icons.Filled.ScreenShare,
+            enabled = !c.contentDisabled && !disabledForReplica
+        ) { if (c.sharing) c.stopScreenShare() else vm.requestScreenCapture() }
+    }
     if (c.isReplica) entries += MenuEntry(if (c.promoted) Strings.demote else Strings.promote, icon = Icons.Filled.WorkspacePremium) { c.togglePromotion() }
     if (c.transcriptionActive) entries += MenuEntry(Strings.transcript, icon = Icons.Filled.ClosedCaption) { onPanel(Panel.Transcript) }
     entries += if (c.transcriptionActive) {

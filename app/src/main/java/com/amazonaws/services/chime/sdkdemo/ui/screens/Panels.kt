@@ -8,6 +8,7 @@ package com.amazonaws.services.chime.sdkdemo.ui.screens
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -52,6 +55,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -70,6 +74,7 @@ import com.amazonaws.services.chime.sdkdemo.config.Strings
 import com.amazonaws.services.chime.sdkdemo.config.regionName
 import com.amazonaws.services.chime.sdkdemo.session.MeetingController
 import com.amazonaws.services.chime.sdkdemo.session.Participant
+import com.amazonaws.services.chime.sdkdemo.session.REACTION_EMOJI
 import com.amazonaws.services.chime.sdkdemo.session.hueOf
 import com.amazonaws.services.chime.sdkdemo.ui.components.Avatar
 import com.amazonaws.services.chime.sdkdemo.ui.components.ButtonKind
@@ -183,7 +188,31 @@ fun ChatPanel(c: MeetingController, onClose: () -> Unit) {
             }
         }
         HorizontalDivider(color = colors.border)
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        LazyRow(
+            Modifier.fillMaxWidth().testTag("reactionBar").semantics { contentDescription = Strings.reactionsBar },
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items(REACTION_EMOJI) { (emoji, name) ->
+                Box(
+                    Modifier.size(48.dp).clip(Radius.m).clickable(enabled = canSend) { c.react(emoji) }.semantics { contentDescription = name },
+                    contentAlignment = Alignment.Center
+                ) { Text(emoji, fontSize = 24.sp, modifier = Modifier.graphicsLayer { alpha = if (canSend) 1f else 0.4f }) }
+            }
+            item {
+                val raised = c.handRaised
+                Row(
+                    Modifier.height(40.dp).clip(Radius.m).background(if (raised) colors.accent.copy(alpha = 0.18f) else colors.surfaceHover)
+                        .clickable(enabled = canSend) { c.toggleHand() }.padding(horizontal = 12.dp).testTag("toggleHand"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Filled.PanTool, null, Modifier.size(18.dp), tint = if (raised) colors.accent else colors.textMuted)
+                    Spacer(Modifier.size(6.dp))
+                    Text(if (raised) Strings.lowerHand else Strings.raiseHand, color = if (raised) colors.accent else colors.text, fontSize = 13.sp)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             DemoTextField(
                 draft, { draft = it }, Modifier.weight(1f).heightIn(max = 120.dp),
                 placeholder = if (canSend) Strings.messageEveryone else Strings.replicaCannotSend, tag = "editChat",
