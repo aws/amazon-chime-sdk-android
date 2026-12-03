@@ -28,9 +28,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MicNone
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.NetworkWifi1Bar
@@ -41,13 +43,16 @@ import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,26 +65,35 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.metric.ObservableMetric
 import com.amazonaws.services.chime.sdkdemo.config.DemoConfig
 import com.amazonaws.services.chime.sdkdemo.config.Strings
 import com.amazonaws.services.chime.sdkdemo.config.regionName
+import com.amazonaws.services.chime.sdkdemo.session.ChatMarkup
 import com.amazonaws.services.chime.sdkdemo.session.MeetingController
 import com.amazonaws.services.chime.sdkdemo.session.Participant
 import com.amazonaws.services.chime.sdkdemo.session.REACTION_EMOJI
@@ -96,6 +110,7 @@ import com.amazonaws.services.chime.sdkdemo.ui.theme.Radius
 import com.amazonaws.services.chime.sdkdemo.ui.theme.SpeakerColors
 import java.util.Date
 import kotlin.math.roundToLong
+import kotlinx.coroutines.launch
 
 enum class Panel { People, Chat, Transcript, Metrics }
 
@@ -170,11 +185,29 @@ fun ChatPanel(c: MeetingController, onClose: () -> Unit) {
     val haptic = rememberHaptics()
     var draft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
     val canSend = !c.isReplica || c.promoted
+    var newMessages by remember { mutableStateOf(false) }
+    val seen = remember { intArrayOf(0) }
     LaunchedEffect(c.chat.size) {
-        if (c.chat.isNotEmpty()) listState.animateScrollToItem(c.chat.size - 1)
+        val before = seen[0].coerceAtMost(c.chat.size)
+        seen[0] = c.chat.size
         c.markChatRead()
+        if (c.chat.isEmpty()) return@LaunchedEffect
+        // Follow new messages only from the bottom (within 24 dp of it), or when they are your own.
+        val info = listState.layoutInfo
+        val lastSeen = info.visibleItemsInfo.firstOrNull { it.index == before - 1 }
+        val nearBottom = before == 0 || (lastSeen != null && lastSeen.offset + lastSeen.size <= info.viewportEndOffset + with(density) { 24.dp.roundToPx() })
+        val fromOthers = c.chat.subList(before, c.chat.size).any { !it.isSelf }
+        if (nearBottom || !fromOthers) {
+            newMessages = false
+            listState.animateScrollToItem(c.chat.size - 1)
+        } else {
+            newMessages = true
+        }
     }
+    LaunchedEffect(listState) { snapshotFlow { listState.canScrollForward }.collect { if (!it) newMessages = false } }
     val context = LocalContext.current
     // Follows the device's 12/24-hour setting.
     val time = remember(context) { DateFormat.getTimeFormat(context) }
@@ -185,25 +218,37 @@ fun ChatPanel(c: MeetingController, onClose: () -> Unit) {
                 Text(Strings.chatEmpty, color = colors.textMuted, fontSize = 13.sp, textAlign = TextAlign.Center)
             }
         } else {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp), state = listState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(c.chat.size) { index ->
-                    val message = c.chat[index]
-                    val previous = c.chat.getOrNull(index - 1)
-                    val groupStart = previous == null || previous.senderAttendeeId != message.senderAttendeeId
-                    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (message.isSelf) Alignment.End else Alignment.Start) {
-                        if (groupStart) {
-                            Text("${message.senderName} ${time.format(Date(message.timestampMs))}", color = colors.textMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), state = listState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(c.chat.size) { index ->
+                        val message = c.chat[index]
+                        val previous = c.chat.getOrNull(index - 1)
+                        val groupStart = previous == null || previous.senderAttendeeId != message.senderAttendeeId
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = if (message.isSelf) Alignment.End else Alignment.Start) {
+                            if (groupStart) {
+                                Text("${message.senderName} ${time.format(Date(message.timestampMs))}", color = colors.textMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
+                            }
+                            Box(
+                                Modifier
+                                    .widthIn(max = 280.dp)
+                                    .background(
+                                        if (message.isSelf) colors.accentStrong else colors.surfaceHover,
+                                        if (message.isSelf) RoundedCornerShape(12.dp, 12.dp, 4.dp, 12.dp) else RoundedCornerShape(12.dp, 12.dp, 12.dp, 4.dp)
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                            ) { ChatText(message.text, message.isSelf) }
                         }
-                        Box(
-                            Modifier
-                                .widthIn(max = 280.dp)
-                                .background(
-                                    if (message.isSelf) colors.accentStrong else colors.surfaceHover,
-                                    if (message.isSelf) RoundedCornerShape(12.dp, 12.dp, 4.dp, 12.dp) else RoundedCornerShape(12.dp, 12.dp, 12.dp, 4.dp)
-                                )
-                                .padding(horizontal = 10.dp, vertical = 7.dp)
-                        ) { Text(message.text, color = if (message.isSelf) Color.White else colors.text, fontSize = 14.sp) }
                     }
+                }
+                if (newMessages) {
+                    DemoButton(
+                        Strings.newMessages,
+                        {
+                            newMessages = false
+                            scope.launch { listState.animateScrollToItem(c.chat.size - 1) }
+                        },
+                        Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp), kind = ButtonKind.Primary, small = true, icon = Icons.Filled.KeyboardArrowDown, tag = "buttonNewMessages"
+                    )
                 }
             }
         }
@@ -246,6 +291,34 @@ fun ChatPanel(c: MeetingController, onClose: () -> Unit) {
             }
         }
     }
+}
+
+/** A chat message with its markup applied; links open in the browser. */
+@Composable
+private fun ChatText(text: String, isSelf: Boolean) {
+    val colors = Demo.colors
+    val uriHandler = LocalUriHandler.current
+    val linkColor = if (isSelf) Color.White else colors.accent
+    val annotated = remember(text, linkColor, uriHandler) {
+        buildAnnotatedString {
+            ChatMarkup.parse(text).forEach { span ->
+                val style = SpanStyle(
+                    fontWeight = if (span.bold) FontWeight.SemiBold else null,
+                    fontStyle = if (span.italic) FontStyle.Italic else null,
+                    fontFamily = if (span.code) FontFamily.Monospace else null,
+                    fontSize = if (span.code) 13.sp else TextUnit.Unspecified
+                )
+                val link = span.link
+                if (link == null) {
+                    withStyle(style) { append(span.text) }
+                } else {
+                    val styles = TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline))
+                    withLink(LinkAnnotation.Url(link, styles) { runCatching { uriHandler.openUri(link) } }) { withStyle(style) { append(span.text) } }
+                }
+            }
+        }
+    }
+    BasicText(annotated, style = LocalTextStyle.current.merge(TextStyle(color = if (isSelf) Color.White else colors.text, fontSize = 14.sp)))
 }
 
 @Composable

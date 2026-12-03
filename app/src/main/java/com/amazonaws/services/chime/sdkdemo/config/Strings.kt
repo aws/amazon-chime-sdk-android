@@ -246,6 +246,7 @@ object Strings {
         }
     const val shareLink = "Share link"
     const val shareJoinLink = "Share join link"
+    const val newMessages = "New messages"
     const val leaveToOpenLink = "Leave the meeting to open this link."
     const val joinedWithoutMicrophone = "Microphone access is off, so you joined listen-only. Allow it in Settings, then rejoin."
     const val ongoingMeetingChannel = "Ongoing meeting"
