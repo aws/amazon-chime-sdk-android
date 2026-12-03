@@ -64,6 +64,9 @@ class LocalCamera(
     /** Called with the new source when the effect changes while it is being sent. */
     var onSourceChanged: ((VideoSource) -> Unit)? = null
 
+    /** Called on the main thread when running capture fails, after [problem] is set. */
+    var onFailed: (() -> Unit)? = null
+
     private var blur: BackgroundBlurVideoFrameProcessor? = null
     private var replacement: BackgroundReplacementVideoFrameProcessor? = null
     private val previews = mutableSetOf<VideoSink>()
@@ -92,6 +95,7 @@ class LocalCamera(
                     else -> Strings.deviceFailed("camera")
                 }
                 isOn = false
+                onFailed?.invoke()
             }
         })
     }

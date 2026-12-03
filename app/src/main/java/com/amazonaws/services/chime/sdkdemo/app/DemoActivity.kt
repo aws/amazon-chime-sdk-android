@@ -26,6 +26,7 @@ import android.os.Bundle
 import android.os.IBinder
 import android.provider.Settings
 import android.util.Rational
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -252,6 +253,7 @@ class DemoActivity : ComponentActivity() {
     }
 
     private fun showCallState(state: CallState) {
+        if (state.inMeeting) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (microphoneServiceStarted && state.inMeeting) microphoneService?.update(state.title, state.muted, !state.locked && state.micAvailable)
         if (supportsPip()) setPictureInPictureParams(pipParams(state))
     }
@@ -309,6 +311,17 @@ class DemoActivity : ComponentActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (vm.screen is Screen.Meeting && supportsPip() && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) enterPip()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        vm.controller?.onAppStarted()
+    }
+
+    // Picture in picture only pauses the activity, so the camera keeps running there.
+    override fun onStop() {
+        if (!isChangingConfigurations) vm.controller?.onAppStopped()
+        super.onStop()
     }
 
     override fun onResume() {

@@ -195,9 +195,19 @@ class MeetingController(
     private val speakingUntil = mutableMapOf<String, Long>()
     private var speakerCandidate: String? = null
     private var speakerCandidateSinceMs = 0L
+    private var backgrounded = false
+    private var resumeSending = false
+    private var resumePreview = false
 
     init {
         camera.onSourceChanged = { source -> if (sendingVideo) audioVideo.startLocalVideo(source) }
+        camera.onFailed = {
+            if (sendingVideo) {
+                audioVideo.stopLocalVideo()
+                sendingVideo = false
+                if (backgrounded) resumeSending = true else camera.problem?.let { toasts.show(it, 6000) }
+            }
+        }
         audioVideo.addAudioVideoObserver(this)
         audioVideo.addRealtimeObserver(this)
         audioVideo.addVideoTileObserver(this)
@@ -284,7 +294,9 @@ class MeetingController(
             if (joinMuted || isReplica || !micAvailable) applyMute(true)
             // Listen-only sends muted packets whatever the mute call returns.
             if (!micAvailable) muted = true
-            if (startCameraOnJoin && !isReplica) startVideo()
+            if (startCameraOnJoin && !isReplica) {
+                if (backgrounded) resumeSending = true else startVideo()
+            }
         }
         if (micAvailable && config.bool("noiseSuppression") && !audioVideo.realtimeSetVoiceFocusEnabled(true)) {
             config.set("noiseSuppression", false)
@@ -366,6 +378,33 @@ class MeetingController(
             subscribed.remove(it.attendeeId)
         }
         updateSubscriptions()
+    }
+
+    // The app in the background
+
+    /** The OS takes the camera from a stopped app, so it stops with the activity and comes back when it starts again. */
+    fun onAppStopped() {
+        if (backgrounded) return
+        backgrounded = true
+        if (sendingVideo) {
+            resumeSending = true
+            stopVideo()
+        } else if (camera.isOn) {
+            resumePreview = true
+            camera.stop()
+        }
+    }
+
+    fun onAppStarted() {
+        if (!backgrounded) return
+        backgrounded = false
+        if (resumeSending) {
+            if (started) startVideo()
+        } else if (resumePreview) {
+            camera.start()
+        }
+        resumeSending = false
+        resumePreview = false
     }
 
     // Mute, camera, devices
