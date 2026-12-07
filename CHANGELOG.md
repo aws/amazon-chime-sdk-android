@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+* Updated the media library to libwebrtc M157.
+* Video from a camera whose aspect ratio differs from the send resolution, such as a 4:3 camera, is now scaled to fit and sent at its own aspect ratio, as browsers do, instead of being cropped to the send resolution's aspect ratio.
+
 ### Removed
 * **Breaking** Removed support for Android 5.0, 5.1 and 6.0 (API 21 to 23). Apps building with the Amazon Chime SDK must set `minSdkVersion` to 24 (Android 7.0) or above. Android 7.0 is the minimum version supported and tested with libwebrtc M157, the new WebRTC version the media library is built on.
 
