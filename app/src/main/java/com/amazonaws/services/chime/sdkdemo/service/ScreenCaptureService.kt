@@ -16,7 +16,6 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.amazonaws.services.chime.sdkdemo.R
-import com.amazonaws.services.chime.sdkdemo.utils.isOSVersionAtLeast
 
 class ScreenCaptureService : Service() {
     private lateinit var notificationManager: NotificationManager
@@ -39,7 +38,7 @@ class ScreenCaptureService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (isOSVersionAtLeast(Build.VERSION_CODES.O)) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 CHANNEL_NAME,
@@ -48,7 +47,7 @@ class ScreenCaptureService : Service() {
             notificationManager.createNotificationChannel(channel)
         }
 
-        if (isOSVersionAtLeast(Build.VERSION_CODES.Q)) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 SERVICE_ID,
                 NotificationCompat.Builder(this, CHANNEL_ID)
@@ -70,7 +69,7 @@ class ScreenCaptureService : Service() {
                     .build()
             )
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = binder
