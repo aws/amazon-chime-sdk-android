@@ -12,6 +12,7 @@ import android.view.WindowManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,8 +29,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -76,6 +80,7 @@ import com.amazonaws.services.chime.sdkdemo.config.OPTIONS
 import com.amazonaws.services.chime.sdkdemo.config.Option
 import com.amazonaws.services.chime.sdkdemo.config.OptionType
 import com.amazonaws.services.chime.sdkdemo.config.Strings
+import com.amazonaws.services.chime.sdkdemo.devices.BackgroundImages
 import com.amazonaws.services.chime.sdkdemo.ui.components.ButtonKind
 import com.amazonaws.services.chime.sdkdemo.ui.components.CameraPreview
 import com.amazonaws.services.chime.sdkdemo.ui.components.ComposableBoxContent
@@ -220,13 +225,36 @@ private fun VideoSection(vm: DemoViewModel) {
         }
     }
     Text(Strings.backgroundImages.uppercase(), color = colors.textMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp).semantics { heading() })
-    val imageSelected = config.string("backgroundEffect") == "image"
-    Swatch(Strings.beachImage, imageSelected, {
-        config.set("backgroundEffect", "image")
-        vm.applyBackground()
-    }) {
-        Image(beachThumbnail(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        if (imageSelected) Icon(Icons.Filled.Check, null, Modifier.size(16.dp), tint = Color.White)
+    val imageEffect = config.string("backgroundEffect") == "image"
+    val chosenImage = config.string("backgroundImage")
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val beachSelected = imageEffect && chosenImage.isEmpty()
+        Swatch(Strings.beachImage, beachSelected, { vm.selectBackgroundImage("") }) {
+            Image(beachThumbnail(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (beachSelected) Icon(Icons.Filled.Check, null, Modifier.size(16.dp), tint = Color.White)
+        }
+        vm.backgroundImages.ids.forEachIndexed { index, id ->
+            val selected = imageEffect && chosenImage == id
+            Box {
+                Swatch(Strings.yourImage(index + 1), selected, { vm.selectBackgroundImage(id) }) {
+                    uploadedThumbnail(vm.backgroundImages, id)?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                    if (selected) Icon(Icons.Filled.Check, null, Modifier.size(16.dp), tint = Color.White)
+                }
+                Box(
+                    Modifier.align(Alignment.TopEnd).size(24.dp).clip(CircleShape).background(colors.bgElevated).border(1.dp, colors.border, CircleShape)
+                        .clickable(role = Role.Button) { vm.deleteBackgroundImage(id) }.semantics { contentDescription = Strings.deleteYourImage(index + 1) },
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Filled.Close, null, Modifier.size(14.dp), tint = colors.text) }
+            }
+        }
+        Box(
+            Modifier.size(56.dp, 48.dp).clip(Radius.s).clickable(role = Role.Button) { vm.pickBackgroundImage() }.semantics { contentDescription = Strings.uploadImage },
+            contentAlignment = Alignment.Center
+        ) {
+            Box(Modifier.size(56.dp, 35.dp).clip(Radius.s).border(1.dp, colors.border, Radius.s), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.AddPhotoAlternate, null, Modifier.size(20.dp), tint = colors.textMuted)
+            }
+        }
     }
 }
 
@@ -299,6 +327,10 @@ private fun OptionRow(vm: DemoViewModel, option: Option, inMeeting: Boolean) {
         }
     }
 }
+
+@Composable
+private fun uploadedThumbnail(images: BackgroundImages, id: String): ImageBitmap? =
+    produceState<ImageBitmap?>(null, id) { value = images.thumbnail(id)?.asImageBitmap() }.value
 
 /** The beach photo decoded at an eighth of its size, which is plenty for a 56 dp swatch. */
 @Composable

@@ -85,6 +85,7 @@ val OPTIONS: List<Option> = listOf(
     Option("backgroundEffect", "background", "Background", OptionType.Select(listOf("none" to "None", "blur" to "Blur", "color" to "Color", "image" to "Image")), "none", group = Group.Video, persist = true, section = "Background"),
     Option("backgroundBlurStrength", "background-blur", "Blur strength", OptionType.Select(listOf("low" to "Light", "medium" to "Medium", "high" to "Strong"), segmented = true), "medium", group = Group.Video, persist = true, section = "Background", showIf = { it.string("backgroundEffect") == "blur" }),
     Option("backgroundColor", "background-color", "Background color", OptionType.Text(pattern = Regex("^#[0-9a-f]{6}$")), "#1d4ed8", persist = true),
+    Option("backgroundImage", "background-image", "Background image", OptionType.Text(pattern = Regex("^image-[0-9]+$")), "", persist = true, linkable = false),
     Option("maxContentShare", "max-content-share", "Allow the maximum number of simultaneous content shares", OptionType.Bool, false, Audience.Developer, Group.Video, section = "Content share"),
     Option("captionsSize", "captions-size", "Caption size", OptionType.Select(listOf("small" to "Small", "medium" to "Medium", "large" to "Large"), segmented = true), "medium", group = Group.Captions, persist = true),
     Option(

@@ -24,6 +24,7 @@ import com.amazonaws.services.chime.sdkdemo.config.DemoConfig
 import com.amazonaws.services.chime.sdkdemo.config.Group
 import com.amazonaws.services.chime.sdkdemo.config.Strings
 import com.amazonaws.services.chime.sdkdemo.devices.AudioTools
+import com.amazonaws.services.chime.sdkdemo.devices.BackgroundImages
 import com.amazonaws.services.chime.sdkdemo.session.ApiClient
 import com.amazonaws.services.chime.sdkdemo.session.ConnectionCheck
 import com.amazonaws.services.chime.sdkdemo.session.ConnectionCheckResult
@@ -57,6 +58,7 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
     val api = ApiClient { config.serverUrl }
     val toasts = ToastState()
     val eglCoreFactory = DefaultEglCoreFactory()
+    val backgroundImages = BackgroundImages(application)
 
     var screen by mutableStateOf<Screen>(Screen.Join)
         private set
@@ -94,6 +96,7 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
     var hasMicPermission: () -> Boolean = { true }
     var requestPermissions: () -> Unit = {}
     var requestScreenCapture: () -> Unit = {}
+    var pickBackgroundImage: () -> Unit = {}
     var openAppSettings: () -> Unit = {}
     var startMicrophoneService: () -> Unit = {}
     var stopMicrophoneService: () -> Unit = {}
@@ -112,6 +115,8 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
     private var lookupSequence = 0
 
     init {
+        val image = config.string("backgroundImage")
+        if (image.isNotEmpty() && image !in backgroundImages.ids) config.set("backgroundImage", "")
         viewModelScope.launch {
             if (config.region.isEmpty()) api.nearestRegion()?.let { if (config.region.isEmpty()) config.region = it }
             if (config.region.isEmpty()) config.region = "us-east-1"
@@ -256,7 +261,35 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
     fun applyBackground() {
         val effect = config.string("backgroundEffect")
         if (effect != "none") config.lastBackgroundEffect = effect
-        controller?.camera?.applyEffect(effect, config.string("backgroundBlurStrength"), config.string("backgroundColor"))
+        controller?.camera?.applyEffect(effect, config.string("backgroundBlurStrength"), config.string("backgroundColor")) {
+            backgroundImages.bitmap(config.string("backgroundImage"))
+        }
+    }
+
+    /** Makes [id] the background image, or Beach when [id] is empty. */
+    fun selectBackgroundImage(id: String) {
+        config.set("backgroundImage", id)
+        config.set("backgroundEffect", "image")
+        applyBackground()
+    }
+
+    fun addBackgroundImage(uri: Uri) {
+        viewModelScope.launch {
+            val added = backgroundImages.add(uri)
+            if (added == null) {
+                toasts.show(Strings.backgroundImageUnreadable, 6000)
+                return@launch
+            }
+            if (!added.saved) toasts.show(Strings.backgroundImageNotSaved, 6000)
+            selectBackgroundImage(added.id)
+        }
+    }
+
+    fun deleteBackgroundImage(id: String) {
+        backgroundImages.delete(id)
+        if (config.string("backgroundImage") != id) return
+        config.set("backgroundImage", "")
+        applyBackground()
     }
 
     fun startMeter() {

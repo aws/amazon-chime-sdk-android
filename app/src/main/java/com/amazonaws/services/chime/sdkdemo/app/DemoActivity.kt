@@ -34,6 +34,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.annotation.RequiresApi
@@ -137,6 +138,13 @@ class DemoActivity : ComponentActivity() {
         if (result.resultCode == RESULT_OK && data != null) vm.controller?.startScreenShare(result.resultCode, data)
     }
 
+    private val backgroundImageLauncher = registerForActivityResult(
+        object : ActivityResultContracts.PickVisualMedia() {
+            override fun createIntent(context: Context, input: PickVisualMediaRequest): Intent =
+                super.createIntent(context, input).addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION)
+        }
+    ) { uri -> uri?.let(vm::addBackgroundImage) }
+
     private val requiredPermissions: Array<String>
         get() = (AudioDeviceCapabilities.InputAndOutput.requiredPermissions() + Manifest.permission.CAMERA).distinct().toTypedArray()
 
@@ -151,6 +159,7 @@ class DemoActivity : ComponentActivity() {
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             screenCaptureLauncher.launch(manager.createScreenCaptureIntent().addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION))
         }
+        vm.pickBackgroundImage = { backgroundImageLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
         vm.openAppSettings = { openAppSettings() }
         vm.startMicrophoneService = { startMicrophoneService() }
         vm.stopMicrophoneService = { stopMicrophoneService() }

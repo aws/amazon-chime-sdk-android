@@ -9,7 +9,6 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.hardware.camera2.CameraManager
@@ -34,7 +33,6 @@ import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.gl.EglCoreFact
 import com.amazonaws.services.chime.sdk.meetings.device.MediaDevice
 import com.amazonaws.services.chime.sdk.meetings.device.MediaDeviceType
 import com.amazonaws.services.chime.sdk.meetings.utils.logger.Logger
-import com.amazonaws.services.chime.sdkdemo.R
 import com.amazonaws.services.chime.sdkdemo.config.Strings
 
 enum class CameraProblem(val message: String) {
@@ -151,8 +149,8 @@ class LocalCamera(
         source.removeVideoSink(sink)
     }
 
-    /** Applies an effect: `none`, `blur` (with [blurStrength]), `color` (with [color]) or `image`. */
-    fun applyEffect(name: String, blurStrength: String, color: String) {
+    /** Applies an effect: `none`, `blur` (with [blurStrength]), `color` (with [color]) or `image` (with [backgroundImage]). */
+    fun applyEffect(name: String, blurStrength: String, color: String, backgroundImage: () -> Bitmap) {
         val before = source
         when (name) {
             "blur" -> {
@@ -162,7 +160,7 @@ class LocalCamera(
                 processor.configurations = BackgroundBlurConfiguration(strength(blurStrength))
             }
             "color", "image" -> {
-                val image = if (name == "image") beachImage() else colorImage(color)
+                val image = if (name == "image") backgroundImage() else colorImage(color)
                 val processor = replacement ?: BackgroundReplacementVideoFrameProcessor(
                     logger, eglCoreFactory, context, BackgroundReplacementConfiguration(image)
                 ).also { replacement = it }
@@ -196,8 +194,6 @@ class LocalCamera(
         "high" -> 14f
         else -> 7f
     }
-
-    private fun beachImage(): Bitmap = BitmapFactory.decodeResource(context.resources, R.drawable.beach)
 
     private fun colorImage(hex: String): Bitmap {
         val bitmap = Bitmap.createBitmap(64, 36, Bitmap.Config.ARGB_8888)
