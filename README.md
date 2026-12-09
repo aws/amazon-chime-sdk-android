@@ -194,6 +194,8 @@ with the URL of the serverless demo deployed in Step 1.
 
 > NOTE: use `https://xxxxx.xxxxx.xxx.com/Prod/`
 
+A link such as `chimesdkdemo://join?m=<meeting>&name=<name>` opens the demo with the join form filled in. It takes the same option parameters as the JS demo's join links, so `dev=1` turns on the developer options.
+
 ## Reporting a suspected vulnerability
 
 If you discover a potential security issue in this project we ask that you notify AWS/Amazon Security via our
