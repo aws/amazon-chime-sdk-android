@@ -47,6 +47,7 @@ import com.amazonaws.services.chime.sdk.meetings.audiovideo.contentshare.Content
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.contentshare.ContentShareStatus
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.metric.MetricsObserver
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.metric.ObservableMetric
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.LocalVideoConfiguration
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.RemoteVideoSource
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoPauseState
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoPriority
@@ -192,6 +193,11 @@ class MeetingController(
     var micAvailable by mutableStateOf(true)
         private set
 
+    /** The bitrate cap for the video you send, from Video configuration; null for the SDK default. */
+    var videoMaxBitrateKbps by mutableStateOf<Int?>(null)
+        private set
+    private var videoBitrateCapped = false
+
     /** The Audio devices option the meeting was joined with. */
     var joinedAudioDevices by mutableStateOf("inputAndOutput")
         private set
@@ -243,7 +249,7 @@ class MeetingController(
     private var restoreRetried = false
 
     init {
-        camera.onSourceChanged = { source -> if (sendingVideo) audioVideo.startLocalVideo(source) }
+        camera.onSourceChanged = { source -> if (sendingVideo) audioVideo.startLocalVideo(source, localVideoConfiguration()) }
         camera.onFailed = { onCameraFailed() }
         audioVideo.addAudioVideoObserver(this)
         audioVideo.addRealtimeObserver(this)
@@ -565,7 +571,7 @@ class MeetingController(
             toasts.show(it.message)
             return
         }
-        audioVideo.startLocalVideo(camera.source)
+        audioVideo.startLocalVideo(camera.source, localVideoConfiguration())
         sendingVideo = true
     }
 
@@ -577,6 +583,18 @@ class MeetingController(
     }
 
     fun toggleVideo() = if (sendingVideo) stopVideo() else startVideo()
+
+    /** Sets the Video configuration bitrate cap, null for the SDK default; video that is being sent restarts with it. */
+    fun setVideoMaxBitrate(kbps: Int?) {
+        videoMaxBitrateKbps = kbps
+        if (sendingVideo && !videoSuspended) audioVideo.startLocalVideo(camera.source, localVideoConfiguration())
+    }
+
+    private fun localVideoConfiguration(): LocalVideoConfiguration {
+        val kbps = videoMaxBitrateKbps
+        if (kbps != null) videoBitrateCapped = true
+        return LocalVideoConfiguration(kbps ?: if (videoBitrateCapped) DEFAULT_VIDEO_MAX_BITRATE_KBPS else 0)
+    }
 
     fun chooseAudioDevice(device: MediaDevice) {
         audioVideo.chooseAudioDevice(device)
@@ -1074,6 +1092,7 @@ class MeetingController(
         private const val MAX_TOAST_ROSTER = 10
         private const val FLOATING_REACTION_MS = 2600L
         private const val TILE_REACTION_MS = 4000L
+        private const val DEFAULT_VIDEO_MAX_BITRATE_KBPS = 1400
 
         /** A value of the Audio devices option as the SDK's capabilities. */
         fun audioDeviceCapabilities(option: String): AudioDeviceCapabilities = when (option) {

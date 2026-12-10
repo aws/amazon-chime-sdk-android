@@ -90,6 +90,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.Visibility
@@ -133,6 +134,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -153,6 +156,7 @@ import com.amazonaws.services.chime.sdkdemo.ui.components.ButtonKind
 import com.amazonaws.services.chime.sdkdemo.ui.components.ComposableContent
 import com.amazonaws.services.chime.sdkdemo.ui.components.ComposableTinted
 import com.amazonaws.services.chime.sdkdemo.ui.components.DemoButton
+import com.amazonaws.services.chime.sdkdemo.ui.components.DemoTextField
 import com.amazonaws.services.chime.sdkdemo.ui.components.Haptic
 import com.amazonaws.services.chime.sdkdemo.ui.components.MenuEntry
 import com.amazonaws.services.chime.sdkdemo.ui.components.MenuList
@@ -186,6 +190,7 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var panel by remember { mutableStateOf<Panel?>(null) }
     var leaveDialog by remember { mutableStateOf<Boolean?>(null) }
+    var videoConfigDialog by remember { mutableStateOf(false) }
     var dockVisible by remember { mutableStateOf(true) }
     var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var inviteDismissed by remember { mutableStateOf(false) }
@@ -194,9 +199,9 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
     val lastPanel = remember { Ref<Panel?>(null) }
     val touchExploration = rememberTouchExploration()
 
-    LaunchedEffect(lastTouch, sheet, panel, leaveDialog, touchExploration) {
+    LaunchedEffect(lastTouch, sheet, panel, leaveDialog, videoConfigDialog, touchExploration) {
         dockVisible = true
-        if (sheet == null && panel == null && leaveDialog == null && !touchExploration) {
+        if (sheet == null && panel == null && leaveDialog == null && !videoConfigDialog && !touchExploration) {
             delay(AUTO_HIDE_MS)
             dockVisible = false
         }
@@ -205,6 +210,7 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
     LaunchedEffect(vm.overlayCloses) {
         sheet = null
         leaveDialog = null
+        videoConfigDialog = false
     }
     BackHandler(panel != null) { panel = null }
     var captionsShown by remember { mutableStateOf(false) }
@@ -350,7 +356,7 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
             val close = { sheet = null }
             when (current) {
                 Sheet.React -> ReactSheet(c, close)
-                Sheet.More -> MenuList(moreEntries(c, vm, enterPip, phone = compact, onPanel = { panel = it }, onDetails = { sheet = Sheet.Details }, onAudio = { sheet = Sheet.Audio }, onCamera = { sheet = Sheet.Camera }, onEnd = { leaveDialog = true }), onDismiss = close)
+                Sheet.More -> MenuList(moreEntries(c, vm, enterPip, phone = compact, onPanel = { panel = it }, onDetails = { sheet = Sheet.Details }, onAudio = { sheet = Sheet.Audio }, onCamera = { sheet = Sheet.Camera }, onVideoConfiguration = { videoConfigDialog = true }, onEnd = { leaveDialog = true }), onDismiss = close)
                 Sheet.Audio -> MenuList(audioEntries(c, vm), onDismiss = close)
                 Sheet.Camera -> MenuList(cameraEntries(c, vm), onDismiss = close)
                 Sheet.Details -> MeetingDetails(c, config, onCopy = { vm.copyJoinLink(copy) }, onShare = { share(config.shareUrl()) })
@@ -378,6 +384,33 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
             dismissButton = { DemoButton(Strings.cancel, { leaveDialog = null }, kind = ButtonKind.Ghost, small = true) }
         )
     }
+    if (videoConfigDialog) VideoConfigurationDialog(c) { videoConfigDialog = false }
+}
+
+@Composable
+private fun VideoConfigurationDialog(c: MeetingController, onClose: () -> Unit) {
+    val colors = Demo.colors
+    var text by remember { mutableStateOf(c.videoMaxBitrateKbps?.toString() ?: "") }
+    val apply = {
+        c.setVideoMaxBitrate(text.toIntOrNull()?.takeIf { it > 0 })
+        onClose()
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = colors.bgElevated,
+        title = { Text(Strings.videoConfiguration, color = colors.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(Modifier.exposeTestTags(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(Strings.videoMaxBitrateHelp, color = colors.textMuted)
+                DemoTextField(
+                    text, { value -> text = value.filter(Char::isDigit).take(5) }, placeholder = Strings.videoMaxBitrateDefault, tag = "fieldVideoMaxBitrate",
+                    label = Strings.videoMaxBitrate, imeAction = ImeAction.Done, onDone = apply, keyboardType = KeyboardType.Number
+                )
+            }
+        },
+        confirmButton = { Row(Modifier.exposeTestTags()) { DemoButton(Strings.apply, apply, kind = ButtonKind.Primary, small = true, tag = "buttonVideoConfigApply") } },
+        dismissButton = { DemoButton(Strings.cancel, onClose, kind = ButtonKind.Ghost, small = true) }
+    )
 }
 
 @Composable
@@ -697,6 +730,7 @@ private fun moreEntries(
     onDetails: () -> Unit,
     onAudio: () -> Unit,
     onCamera: () -> Unit,
+    onVideoConfiguration: () -> Unit,
     onEnd: () -> Unit
 ): List<MenuEntry> {
     val config = vm.config
@@ -704,6 +738,9 @@ private fun moreEntries(
     entries += MenuEntry(Strings.meetingDetails, icon = Icons.Filled.Info, onClick = onDetails)
     if (c.joinedAudioDevices != "none") entries += MenuEntry(Strings.audioOptions, icon = Icons.AutoMirrored.Filled.VolumeUp, onClick = onAudio)
     if (!c.videoDisabled) entries += MenuEntry(Strings.cameraOptions, icon = Icons.Filled.Videocam, onClick = onCamera)
+    if (!c.videoDisabled) {
+        entries += MenuEntry(Strings.videoConfiguration, c.videoMaxBitrateKbps?.let(Strings::videoMaxBitrateValue) ?: Strings.videoMaxBitrateDefault, Icons.Filled.Tune, onClick = onVideoConfiguration)
+    }
     if (phone) {
         val disabledForReplica = c.isReplica && !c.promoted
         entries += MenuEntry(
