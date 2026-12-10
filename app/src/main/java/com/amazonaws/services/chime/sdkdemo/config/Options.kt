@@ -79,6 +79,7 @@ val OPTIONS: List<Option> = listOf(
     Option("noiseSuppression", "voice-focus", "Noise suppression (Amazon Voice Focus)", OptionType.Bool, false, group = Group.Audio, persist = true),
     Option("echoReduction", "echo-reduction", "Echo reduction", OptionType.Bool, false, group = Group.Audio, applies = Applies.Create),
     Option("audioMode", "audio-mode", "Audio mode", OptionType.Select(listOf("stereo48k" to "Stereo 48 kHz", "mono48k" to "Mono 48 kHz", "mono16k" to "Mono 16 kHz")), "stereo48k", Audience.Developer, Group.Audio, Applies.Join),
+    Option("audioDevices", "audio-devices", "Audio devices", OptionType.Select(listOf("inputAndOutput" to "Input and output", "outputOnly" to "Output only", "none" to "None")), "inputAndOutput", Audience.Developer, Group.Audio, Applies.Join),
     Option("disableAudioRedundancy", "disable-audio-redundancy", "Disable audio redundancy (RED)", OptionType.Bool, false, Audience.Developer, Group.Audio, Applies.Join),
     Option("reconnectTimeoutMs", "reconnect-timeout-ms", "Reconnect timeout (ms)", OptionType.Number(0, 600000, "180000"), null, Audience.Developer, Group.Audio, Applies.Join),
     Option("videoOnlyStage", "video-only", "Show only people with video", OptionType.Bool, false, group = Group.Video, persist = true, help = "Leave the name tiles of people with their camera off out of the stage.", section = "Options"),

@@ -188,8 +188,12 @@ class MeetingController(
     var cameraOnAtLeave = false
         private set
 
-    /** False when the meeting was joined listen-only because the app has no microphone permission. */
+    /** False when the meeting has no microphone: joined without the microphone permission, or with Audio devices set to Output only or None. */
     var micAvailable by mutableStateOf(true)
+        private set
+
+    /** The Audio devices option the meeting was joined with. */
+    var joinedAudioDevices by mutableStateOf("inputAndOutput")
         private set
 
     private var joinMuted = false
@@ -278,8 +282,11 @@ class MeetingController(
     fun join(muted: Boolean, cameraOn: Boolean, audioDevice: MediaDevice?) {
         joinMuted = muted
         startCameraOnJoin = cameraOn && !videoDisabled
-        pendingAudioDevice = audioDevice
-        micAvailable = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        joinedAudioDevices = config.string("audioDevices")
+        val audioDevices = audioDeviceCapabilities(joinedAudioDevices)
+        pendingAudioDevice = audioDevice.takeIf { audioDevices != AudioDeviceCapabilities.None }
+        micAvailable = audioDevices == AudioDeviceCapabilities.InputAndOutput &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val mode = when (config.string("audioMode")) {
             "mono48k" -> AudioMode.Mono48K
             "mono16k" -> AudioMode.Mono16K
@@ -287,7 +294,7 @@ class MeetingController(
         }
         var audioVideoConfiguration = AudioVideoConfiguration(
             audioMode = mode,
-            audioDeviceCapabilities = if (micAvailable) AudioDeviceCapabilities.InputAndOutput else AudioDeviceCapabilities.OutputOnly,
+            audioDeviceCapabilities = if (audioDevices == AudioDeviceCapabilities.InputAndOutput && !micAvailable) AudioDeviceCapabilities.OutputOnly else audioDevices,
             enableAudioRedundancy = !config.bool("disableAudioRedundancy")
         )
         config.int("reconnectTimeoutMs")?.let { audioVideoConfiguration = audioVideoConfiguration.copy(reconnectTimeoutMs = it) }
@@ -1067,5 +1074,12 @@ class MeetingController(
         private const val MAX_TOAST_ROSTER = 10
         private const val FLOATING_REACTION_MS = 2600L
         private const val TILE_REACTION_MS = 4000L
+
+        /** A value of the Audio devices option as the SDK's capabilities. */
+        fun audioDeviceCapabilities(option: String): AudioDeviceCapabilities = when (option) {
+            "outputOnly" -> AudioDeviceCapabilities.OutputOnly
+            "none" -> AudioDeviceCapabilities.None
+            else -> AudioDeviceCapabilities.InputAndOutput
+        }
     }
 }

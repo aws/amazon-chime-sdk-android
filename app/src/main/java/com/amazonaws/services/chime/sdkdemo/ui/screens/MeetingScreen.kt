@@ -555,7 +555,9 @@ private fun Dock(c: MeetingController, vm: DemoViewModel, compact: Boolean, pane
                 if (c.muted || !c.micAvailable) Icon(Icons.Filled.MicOff, null, Modifier.size(22.dp), tint = tint) else MicLevelIcon(me?.level ?: 0f, null, 22.dp, tint)
             }
         ) {
-            if (!c.micAvailable) {
+            if (c.joinedAudioDevices != "inputAndOutput") {
+                vm.toasts.show(Strings.joinedWithoutAudioInput(vm.config.choiceLabel("audioDevices", c.joinedAudioDevices)), 8000, Strings.settings) { vm.settingsTab = Group.Audio }
+            } else if (!c.micAvailable) {
                 vm.toasts.show(Strings.joinedWithoutMicrophone, 8000, Strings.openSettings) { vm.openAppSettings() }
             } else {
                 haptic(if (c.muted) Haptic.ToggleOn else Haptic.ToggleOff)
@@ -700,7 +702,7 @@ private fun moreEntries(
     val config = vm.config
     val entries = mutableListOf(MenuEntry.header(Strings.meetingSection))
     entries += MenuEntry(Strings.meetingDetails, icon = Icons.Filled.Info, onClick = onDetails)
-    entries += MenuEntry(Strings.audioOptions, icon = Icons.AutoMirrored.Filled.VolumeUp, onClick = onAudio)
+    if (c.joinedAudioDevices != "none") entries += MenuEntry(Strings.audioOptions, icon = Icons.AutoMirrored.Filled.VolumeUp, onClick = onAudio)
     if (!c.videoDisabled) entries += MenuEntry(Strings.cameraOptions, icon = Icons.Filled.Videocam, onClick = onCamera)
     if (phone) {
         val disabledForReplica = c.isReplica && !c.promoted
@@ -752,11 +754,11 @@ private fun moreEntries(
 private fun audioEntries(c: MeetingController, vm: DemoViewModel): List<MenuEntry> =
     listOf(MenuEntry.header(Strings.speaker)) +
         c.audioDevices.map { device -> MenuEntry(device.label, checked = device == c.activeAudioDevice, choice = true) { c.chooseAudioDevice(device) } } +
-        listOf(
-            MenuEntry.separator(),
+        listOf(MenuEntry.separator()) +
+        listOfNotNull(
             MenuEntry(Strings.noiseSuppression, Strings.noiseSuppressionDescription, Icons.Filled.GraphicEq, checked = vm.config.bool("noiseSuppression")) {
                 c.setNoiseSuppression(!vm.config.bool("noiseSuppression"))
-            },
+            }.takeIf { c.micAvailable },
             MenuEntry(Strings.muteIncomingAudio, icon = Icons.AutoMirrored.Filled.VolumeOff, checked = c.playbackMuted) { c.togglePlaybackMute() }
         )
 
