@@ -378,7 +378,7 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
                         { if (endMode) { leaveDialog = null; haptic(Haptic.Reject); c.endForEveryone() } else leaveDialog = true },
                         kind = if (endMode) ButtonKind.Danger else ButtonKind.GhostDanger, small = true, tag = "buttonEndConfirm"
                     )
-                    if (!endMode) DemoButton(Strings.leave, { leaveDialog = null; haptic(Haptic.Reject); c.leave() }, kind = ButtonKind.Danger, small = true, tag = "buttonLeaveConfirm")
+                    if (!endMode) DemoButton(Strings.leave, { leaveDialog = null; haptic(Haptic.Reject); c.leave("Leave in the meeting") }, kind = ButtonKind.Danger, small = true, tag = "buttonLeaveConfirm")
                 }
             },
             dismissButton = { DemoButton(Strings.cancel, { leaveDialog = null }, kind = ButtonKind.Ghost, small = true) }

@@ -310,7 +310,7 @@ class MeetingController(
         audioVideo.startRemoteVideo()
     }
 
-    fun leave() = stopSession()
+    fun leave(reason: String) = stopSession(reason)
 
     /** Leaves, waits until the session has stopped (or [LEAVE_TIMEOUT_MS] passed), then releases and calls [onReleased]. */
     fun leaveAndRelease(onReleased: () -> Unit) {
@@ -325,13 +325,14 @@ class MeetingController(
         }
         onLeft = { done() }
         main.postDelayed(done, LEAVE_TIMEOUT_MS)
-        stopSession()
+        stopSession("the app was closed")
     }
 
     // Only a full stop ends the video client: when the server ends the session, the SDK stops audio alone.
-    private fun stopSession() {
+    private fun stopSession(reason: String) {
         if (sessionStopped) return
         sessionStopped = true
+        logger.info(TAG, "Stopping the session: $reason")
         audioVideo.stop()
     }
 
@@ -340,7 +341,7 @@ class MeetingController(
         scope.launch {
             try {
                 api.endMeeting(title)
-                stopSession()
+                stopSession("ended for everyone")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -356,7 +357,7 @@ class MeetingController(
         stopScreenShare()
         // A bound view keeps its render thread and EGL context until its tile is unbound.
         tiles.keys.toList().forEach { audioVideo.unbindVideoView(it) }
-        if (joined) stopSession()
+        if (joined) stopSession("released")
         released = true
         main.removeCallbacksAndMessages(null)
         audioVideo.removeAudioVideoObserver(this)

@@ -114,7 +114,7 @@ class DemoActivity : ComponentActivity() {
                 MeetingActions.CAMERA_ON -> c.startVideo()
                 MeetingActions.CAMERA_OFF -> c.stopVideo()
                 MeetingActions.LEAVE -> {
-                    c.leave()
+                    c.leave("Leave in the notification or picture in picture")
                     // Leaving from the picture-in-picture window closes it rather than shrinking the Left screen into it.
                     if (vm.inPictureInPicture) moveTaskToBack(true)
                 }
