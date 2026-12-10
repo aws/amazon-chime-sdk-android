@@ -55,7 +55,8 @@ data class TranscriptLine(
     val attendeeId: String,
     val name: String,
     val text: String,
-    val partial: Boolean
+    val partial: Boolean,
+    val entities: List<IntRange>
 )
 
 data class FloatingReaction(val id: Long, val emoji: String, val sender: String, val x: Float)

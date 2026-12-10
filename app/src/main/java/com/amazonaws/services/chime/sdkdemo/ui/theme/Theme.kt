@@ -33,6 +33,7 @@ data class DemoColors(
     val tileBg: Color,
     val tileFg: Color,
     val accent: Color,
+    val successText: Color,
     val isDark: Boolean
 ) {
     val accentStrong = Color(0xFF2563EB)
@@ -58,6 +59,7 @@ val DarkDemoColors = DemoColors(
     tileBg = Color(0xFF11141A),
     tileFg = Color(0xFFC7CCD6),
     accent = Color(0xFF4F8CFF),
+    successText = Color(0xFF2FBF71),
     isDark = true
 )
 
@@ -75,6 +77,7 @@ val LightDemoColors = DemoColors(
     tileBg = Color(0xFF1E222B),
     tileFg = Color(0xFFC7CCD6),
     accent = Color(0xFF2563EB),
+    successText = Color(0xFF15803D),
     isDark = false
 )
 

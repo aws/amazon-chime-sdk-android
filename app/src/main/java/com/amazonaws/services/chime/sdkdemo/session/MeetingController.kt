@@ -979,7 +979,8 @@ class MeetingController(
                         speaker?.attendeeId ?: "",
                         speaker?.let { displayNameOf(it.externalUserId) } ?: "",
                         alternative.transcript,
-                        result.isPartial
+                        result.isPartial,
+                        TranscriptEntities.ranges(alternative.transcript, alternative.entities?.map { it.content }.orEmpty())
                     )
                     val index = transcript.indexOfFirst { it.resultId == result.resultId }
                     if (index >= 0) transcript[index] = line else transcript.add(line)
