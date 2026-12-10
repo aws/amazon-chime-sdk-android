@@ -438,10 +438,11 @@ class DemoActivity : ComponentActivity() {
         vm.callServiceRunning = false
     }
 
-    // Recreated for a configuration change, the activity only unbinds; the meeting's service keeps running.
+    // The view model stops the meeting's service: after a configuration change it keeps running, and when the activity
+    // finishes it stops once the meeting has been left.
     override fun onDestroy() {
         unregisterReceiver(meetingActionReceiver)
-        if (isFinishing) stopMicrophoneService() else unbindCallService()
+        unbindCallService()
         super.onDestroy()
     }
 

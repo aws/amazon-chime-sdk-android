@@ -6,6 +6,7 @@
 package com.amazonaws.services.chime.sdkdemo.app
 
 import android.app.Application
+import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -25,6 +26,7 @@ import com.amazonaws.services.chime.sdkdemo.config.Group
 import com.amazonaws.services.chime.sdkdemo.config.Strings
 import com.amazonaws.services.chime.sdkdemo.devices.AudioTools
 import com.amazonaws.services.chime.sdkdemo.devices.BackgroundImages
+import com.amazonaws.services.chime.sdkdemo.service.MicrophoneService
 import com.amazonaws.services.chime.sdkdemo.session.ApiClient
 import com.amazonaws.services.chime.sdkdemo.session.ConnectionCheck
 import com.amazonaws.services.chime.sdkdemo.session.ConnectionCheckResult
@@ -445,10 +447,16 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
-        controller?.release()
+        val c = controller
         controller = null
-        stopMicrophoneService()
+        if (c == null) stopCallService() else c.leaveAndRelease(::stopCallService)
         super.onCleared()
+    }
+
+    private fun stopCallService() {
+        if (!callServiceRunning) return
+        callServiceRunning = false
+        getApplication<Application>().let { it.stopService(Intent(it, MicrophoneService::class.java)) }
     }
 
     companion object {

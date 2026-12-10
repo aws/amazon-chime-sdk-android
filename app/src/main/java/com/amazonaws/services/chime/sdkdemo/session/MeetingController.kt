@@ -312,6 +312,22 @@ class MeetingController(
 
     fun leave() = stopSession()
 
+    /** Leaves, waits until the session has stopped (or [LEAVE_TIMEOUT_MS] passed), then releases and calls [onReleased]. */
+    fun leaveAndRelease(onReleased: () -> Unit) {
+        if (!joined || sessionStopped) {
+            release()
+            onReleased()
+            return
+        }
+        val done = {
+            release()
+            onReleased()
+        }
+        onLeft = { done() }
+        main.postDelayed(done, LEAVE_TIMEOUT_MS)
+        stopSession()
+    }
+
     // Only a full stop ends the video client: when the server ends the session, the SDK stops audio alone.
     private fun stopSession() {
         if (sessionStopped) return
@@ -1093,6 +1109,7 @@ class MeetingController(
         private const val FLOATING_REACTION_MS = 2600L
         private const val TILE_REACTION_MS = 4000L
         private const val DEFAULT_VIDEO_MAX_BITRATE_KBPS = 1400
+        private const val LEAVE_TIMEOUT_MS = 5000L
 
         /** A value of the Audio devices option as the SDK's capabilities. */
         fun audioDeviceCapabilities(option: String): AudioDeviceCapabilities = when (option) {
