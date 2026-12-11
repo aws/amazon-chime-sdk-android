@@ -42,6 +42,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -203,7 +204,14 @@ private fun FullScreenDialogWindow(dark: Boolean) {
 private fun VideoSection(vm: DemoViewModel) {
     val colors = Demo.colors
     val config = vm.config
-    val camera = vm.controller?.camera
+    val controller = vm.controller
+    val camera = controller?.camera
+    if (controller != null) {
+        DisposableEffect(controller) {
+            controller.setSettingsPreviewOpen(true)
+            onDispose { controller.setSettingsPreviewOpen(false) }
+        }
+    }
     if (camera != null && camera.isOn) {
         Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(Radius.m).background(colors.tileBg).size(width = 260.dp, height = 195.dp)) {
             CameraPreview(camera, vm.eglCoreFactory, camera.isFrontFacing && config.bool("mirrorSelfView"), Modifier.fillMaxSize())

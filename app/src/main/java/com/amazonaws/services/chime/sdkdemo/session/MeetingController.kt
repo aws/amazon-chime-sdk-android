@@ -244,6 +244,8 @@ class MeetingController(
     // background or the OS took the camera away; it starts again when the app comes back.
     private var videoSuspended = false
     private var previewSuspended = false
+    private var settingsPreviewOpen = false
+    private var cameraOnForSettingsPreview = false
     private var failureCheck: Runnable? = null
     private var restoredAtMs = 0L
     private var restoreRetried = false
@@ -590,13 +592,29 @@ class MeetingController(
         }
         audioVideo.startLocalVideo(camera.source, localVideoConfiguration())
         sendingVideo = true
+        cameraOnForSettingsPreview = false
     }
 
     fun stopVideo() {
         audioVideo.stopLocalVideo()
-        camera.stop()
+        if (settingsPreviewOpen) cameraOnForSettingsPreview = true else camera.stop()
         sendingVideo = false
         videoSuspended = false
+    }
+
+    /** While the Settings camera preview is open, the camera runs for it even with video off; nothing is sent. */
+    fun setSettingsPreviewOpen(open: Boolean) {
+        if (open == settingsPreviewOpen) return
+        settingsPreviewOpen = open
+        if (open) {
+            if (released || videoDisabled || camera.isOn) return
+            camera.start()
+            cameraOnForSettingsPreview = camera.isOn
+        } else if (cameraOnForSettingsPreview) {
+            cameraOnForSettingsPreview = false
+            previewSuspended = false
+            if (!sendingVideo) camera.stop()
+        }
     }
 
     fun toggleVideo() = if (sendingVideo) stopVideo() else startVideo()
