@@ -45,8 +45,10 @@ import com.amazonaws.services.chime.sdk.meetings.audiovideo.audio.activespeakerd
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.audio.activespeakerpolicy.DefaultActiveSpeakerPolicy
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.contentshare.ContentShareObserver
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.contentshare.ContentShareStatus
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.contentshare.ContentShareStatusCode
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.metric.MetricsObserver
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.metric.ObservableMetric
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.LocalVideoConfiguration
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.RemoteVideoSource
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoPauseState
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoPriority
@@ -188,8 +190,17 @@ class MeetingController(
     var cameraOnAtLeave = false
         private set
 
-    /** False when the meeting was joined listen-only because the app has no microphone permission. */
+    /** False when the meeting has no microphone: joined without the microphone permission, or with Audio devices set to Output only or None. */
     var micAvailable by mutableStateOf(true)
+        private set
+
+    /** The bitrate cap for the video you send, from Video configuration; null for the SDK default. */
+    var videoMaxBitrateKbps by mutableStateOf<Int?>(null)
+        private set
+    private var videoBitrateCapped = false
+
+    /** The Audio devices option the meeting was joined with. */
+    var joinedAudioDevices by mutableStateOf("inputAndOutput")
         private set
 
     private var joinMuted = false
@@ -203,9 +214,12 @@ class MeetingController(
     private var shareConnection: ServiceConnection? = null
     private var released = false
 
-    /** A share was accepted and its capture is starting; Share stays disabled until it is up or has failed. */
+    /** A share was accepted and its capture is starting. */
     var shareStarting by mutableStateOf(false)
         private set
+
+    /** The screen is being captured for a share, whether or not the meeting has it yet; Share then stops it. */
+    val shareActive: Boolean get() = sharing || shareStarting
 
     // Whether join() started a session, which release() then stops.
     private var joined = false
@@ -234,12 +248,14 @@ class MeetingController(
     // background or the OS took the camera away; it starts again when the app comes back.
     private var videoSuspended = false
     private var previewSuspended = false
+    private var settingsPreviewOpen = false
+    private var cameraOnForSettingsPreview = false
     private var failureCheck: Runnable? = null
     private var restoredAtMs = 0L
     private var restoreRetried = false
 
     init {
-        camera.onSourceChanged = { source -> if (sendingVideo) audioVideo.startLocalVideo(source) }
+        camera.onSourceChanged = { source -> if (sendingVideo) audioVideo.startLocalVideo(source, localVideoConfiguration()) }
         camera.onFailed = { onCameraFailed() }
         audioVideo.addAudioVideoObserver(this)
         audioVideo.addRealtimeObserver(this)
@@ -278,8 +294,11 @@ class MeetingController(
     fun join(muted: Boolean, cameraOn: Boolean, audioDevice: MediaDevice?) {
         joinMuted = muted
         startCameraOnJoin = cameraOn && !videoDisabled
-        pendingAudioDevice = audioDevice
-        micAvailable = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        joinedAudioDevices = config.string("audioDevices")
+        val audioDevices = audioDeviceCapabilities(joinedAudioDevices)
+        pendingAudioDevice = audioDevice.takeIf { audioDevices != AudioDeviceCapabilities.None }
+        micAvailable = audioDevices == AudioDeviceCapabilities.InputAndOutput &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val mode = when (config.string("audioMode")) {
             "mono48k" -> AudioMode.Mono48K
             "mono16k" -> AudioMode.Mono16K
@@ -287,7 +306,7 @@ class MeetingController(
         }
         var audioVideoConfiguration = AudioVideoConfiguration(
             audioMode = mode,
-            audioDeviceCapabilities = if (micAvailable) AudioDeviceCapabilities.InputAndOutput else AudioDeviceCapabilities.OutputOnly,
+            audioDeviceCapabilities = if (audioDevices == AudioDeviceCapabilities.InputAndOutput && !micAvailable) AudioDeviceCapabilities.OutputOnly else audioDevices,
             enableAudioRedundancy = !config.bool("disableAudioRedundancy")
         )
         config.int("reconnectTimeoutMs")?.let { audioVideoConfiguration = audioVideoConfiguration.copy(reconnectTimeoutMs = it) }
@@ -297,12 +316,29 @@ class MeetingController(
         audioVideo.startRemoteVideo()
     }
 
-    fun leave() = stopSession()
+    fun leave(reason: String) = stopSession(reason)
+
+    /** Leaves, waits until the session has stopped (or [LEAVE_TIMEOUT_MS] passed), then releases and calls [onReleased]. */
+    fun leaveAndRelease(onReleased: () -> Unit) {
+        if (!joined || sessionStopped) {
+            release()
+            onReleased()
+            return
+        }
+        val done = {
+            release()
+            onReleased()
+        }
+        onLeft = { done() }
+        main.postDelayed(done, LEAVE_TIMEOUT_MS)
+        stopSession("the app was closed")
+    }
 
     // Only a full stop ends the video client: when the server ends the session, the SDK stops audio alone.
-    private fun stopSession() {
+    private fun stopSession(reason: String) {
         if (sessionStopped) return
         sessionStopped = true
+        logger.info(TAG, "Stopping the session: $reason")
         audioVideo.stop()
     }
 
@@ -311,7 +347,7 @@ class MeetingController(
         scope.launch {
             try {
                 api.endMeeting(title)
-                stopSession()
+                stopSession("ended for everyone")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -327,7 +363,7 @@ class MeetingController(
         stopScreenShare()
         // A bound view keeps its render thread and EGL context until its tile is unbound.
         tiles.keys.toList().forEach { audioVideo.unbindVideoView(it) }
-        if (joined) stopSession()
+        if (joined) stopSession("released")
         released = true
         main.removeCallbacksAndMessages(null)
         audioVideo.removeAudioVideoObserver(this)
@@ -558,18 +594,46 @@ class MeetingController(
             toasts.show(it.message)
             return
         }
-        audioVideo.startLocalVideo(camera.source)
+        audioVideo.startLocalVideo(camera.source, localVideoConfiguration())
         sendingVideo = true
+        cameraOnForSettingsPreview = false
     }
 
     fun stopVideo() {
         audioVideo.stopLocalVideo()
-        camera.stop()
+        if (settingsPreviewOpen) cameraOnForSettingsPreview = true else camera.stop()
         sendingVideo = false
         videoSuspended = false
     }
 
+    /** While the Settings camera preview is open, the camera runs for it even with video off; nothing is sent. */
+    fun setSettingsPreviewOpen(open: Boolean) {
+        if (open == settingsPreviewOpen) return
+        settingsPreviewOpen = open
+        if (open) {
+            if (released || videoDisabled || camera.isOn) return
+            camera.start()
+            cameraOnForSettingsPreview = camera.isOn
+        } else if (cameraOnForSettingsPreview) {
+            cameraOnForSettingsPreview = false
+            previewSuspended = false
+            if (!sendingVideo) camera.stop()
+        }
+    }
+
     fun toggleVideo() = if (sendingVideo) stopVideo() else startVideo()
+
+    /** Sets the Video configuration bitrate cap, null for the SDK default; video that is being sent restarts with it. */
+    fun setVideoMaxBitrate(kbps: Int?) {
+        videoMaxBitrateKbps = kbps
+        if (sendingVideo && !videoSuspended) audioVideo.startLocalVideo(camera.source, localVideoConfiguration())
+    }
+
+    private fun localVideoConfiguration(): LocalVideoConfiguration {
+        val kbps = videoMaxBitrateKbps
+        if (kbps != null) videoBitrateCapped = true
+        return LocalVideoConfiguration(kbps ?: if (videoBitrateCapped) DEFAULT_VIDEO_MAX_BITRATE_KBPS else 0)
+    }
 
     fun chooseAudioDevice(device: MediaDevice) {
         audioVideo.chooseAudioDevice(device)
@@ -805,7 +869,15 @@ class MeetingController(
         }
     }
 
+    /** False, with the reason shown, when the meeting already has as many content shares as it allows. */
+    fun canStartScreenShare(): Boolean {
+        if (participants.values.count { it.isContent && !it.isSelf } < MAX_CONTENT_SHARES) return true
+        toasts.show(Strings.contentShareRefused)
+        return false
+    }
+
     fun stopScreenShare() {
+        main.removeCallbacks(contentShareCheck)
         shareStarting = false
         shareConnection?.let {
             shareConnection = null
@@ -820,7 +892,15 @@ class MeetingController(
         sharing = false
     }
 
+    private val contentShareCheck = Runnable {
+        if (screenShare != null && !participants.containsKey("$selfAttendeeId#content")) {
+            toasts.show(Strings.contentShareRefused)
+            stopScreenShare()
+        }
+    }
+
     override fun onContentShareStarted() = ui {
+        if (!contentShareStarted) main.postDelayed(contentShareCheck, CONTENT_SHARE_JOIN_TIMEOUT_MS)
         contentShareStarted = true
         sharing = true
         shareStarting = false
@@ -828,6 +908,7 @@ class MeetingController(
 
     override fun onContentShareStopped(status: ContentShareStatus) = ui {
         if (!contentShareStarted && screenShare != null) toasts.show(Strings.contentShareRefused)
+        if (contentShareStarted && screenShare != null && status.statusCode != ContentShareStatusCode.OK) toasts.show(Strings.contentShareFailed)
         contentShareStarted = false
         sharing = false
         if (screenShare != null) stopScreenShare()
@@ -979,7 +1060,8 @@ class MeetingController(
                         speaker?.attendeeId ?: "",
                         speaker?.let { displayNameOf(it.externalUserId) } ?: "",
                         alternative.transcript,
-                        result.isPartial
+                        result.isPartial,
+                        TranscriptEntities.ranges(alternative.transcript, alternative.entities?.map { it.content }.orEmpty())
                     )
                     val index = transcript.indexOfFirst { it.resultId == result.resultId }
                     if (index >= 0) transcript[index] = line else transcript.add(line)
@@ -1066,5 +1148,16 @@ class MeetingController(
         private const val MAX_TOAST_ROSTER = 10
         private const val FLOATING_REACTION_MS = 2600L
         private const val TILE_REACTION_MS = 4000L
+        private const val DEFAULT_VIDEO_MAX_BITRATE_KBPS = 1400
+        private const val LEAVE_TIMEOUT_MS = 5000L
+        private const val MAX_CONTENT_SHARES = 2
+        private const val CONTENT_SHARE_JOIN_TIMEOUT_MS = 10_000L
+
+        /** A value of the Audio devices option as the SDK's capabilities. */
+        fun audioDeviceCapabilities(option: String): AudioDeviceCapabilities = when (option) {
+            "outputOnly" -> AudioDeviceCapabilities.OutputOnly
+            "none" -> AudioDeviceCapabilities.None
+            else -> AudioDeviceCapabilities.InputAndOutput
+        }
     }
 }

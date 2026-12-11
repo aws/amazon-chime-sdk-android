@@ -37,6 +37,12 @@ class DemoConfig(context: Context, private val builtInServerUrl: String) {
     fun string(key: String): String = values[key] as? String ?: ""
     fun int(key: String): Int? = values[key] as? Int
 
+    /** The label of [value], by default the current value, of a select option. */
+    fun choiceLabel(key: String, value: String = string(key)): String {
+        val choices = (OPTIONS_BY_KEY[key]?.type as? OptionType.Select)?.choices
+        return choices?.firstOrNull { it.first == value }?.second ?: value
+    }
+
     fun set(key: String, value: Any?) {
         val option = OPTIONS_BY_KEY[key] ?: return
         values[key] = value
@@ -49,7 +55,7 @@ class DemoConfig(context: Context, private val builtInServerUrl: String) {
     val serverUrl: String
         get() {
             val raw = string("serverUrl").ifBlank { builtInServerUrl }.trim()
-            return if (raw.endsWith("/")) raw else "$raw/"
+            return if (raw.isEmpty() || raw.endsWith("/")) raw else "$raw/"
         }
 
     fun rememberName() = prefs.edit().putString(KEY_NAME, name).apply()

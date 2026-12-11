@@ -78,6 +78,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -104,6 +105,7 @@ import com.amazonaws.services.chime.sdkdemo.session.ChatMarkup
 import com.amazonaws.services.chime.sdkdemo.session.MeetingController
 import com.amazonaws.services.chime.sdkdemo.session.Participant
 import com.amazonaws.services.chime.sdkdemo.session.REACTION_EMOJI
+import com.amazonaws.services.chime.sdkdemo.session.TranscriptLine
 import com.amazonaws.services.chime.sdkdemo.session.hueOf
 import com.amazonaws.services.chime.sdkdemo.ui.components.Avatar
 import com.amazonaws.services.chime.sdkdemo.ui.components.ButtonKind
@@ -351,7 +353,7 @@ fun TranscriptPanel(c: MeetingController, onClose: () -> Unit) {
                     Text(
                         buildAnnotatedString {
                             withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = colors.textMuted)) { append("${line.name}: ") }
-                            append(line.text)
+                            appendTranscript(line, colors.successText)
                         },
                         color = if (line.partial) colors.textMuted else colors.text, fontSize = 13.sp
                     )
@@ -359,6 +361,13 @@ fun TranscriptPanel(c: MeetingController, onClose: () -> Unit) {
             }
         }
     }
+}
+
+/** The line's text with its identified entities in [entityColor]. */
+private fun AnnotatedString.Builder.appendTranscript(line: TranscriptLine, entityColor: Color) {
+    val start = length
+    append(line.text)
+    line.entities.forEach { addStyle(SpanStyle(color = entityColor, fontWeight = FontWeight.SemiBold), start + it.first, start + it.last + 1) }
 }
 
 private class ChartSeries(val label: String, val metric: ObservableMetric, val scale: Double = 1.0)
@@ -515,7 +524,7 @@ fun CaptionsBar(c: MeetingController, config: DemoConfig, onClick: () -> Unit, m
             Text(
                 buildAnnotatedString {
                     withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = SpeakerColors[hueOf(line.attendeeId) % 8])) { append("${line.name}: ") }
-                    append(line.text)
+                    appendTranscript(line, colors.success)
                 },
                 color = Color.White, fontSize = size, lineHeight = size * 1.4f,
                 modifier = Modifier.fillMaxWidth()

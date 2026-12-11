@@ -56,11 +56,11 @@ import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import com.amazonaws.services.chime.sdk.meetings.audiovideo.audio.AudioDeviceCapabilities
 import com.amazonaws.services.chime.sdkdemo.R
 import com.amazonaws.services.chime.sdkdemo.config.Strings
 import com.amazonaws.services.chime.sdkdemo.service.MeetingActions
 import com.amazonaws.services.chime.sdkdemo.service.MicrophoneService
+import com.amazonaws.services.chime.sdkdemo.session.MeetingController
 import com.amazonaws.services.chime.sdkdemo.ui.components.ToastStack
 import com.amazonaws.services.chime.sdkdemo.ui.components.exposeTestTags
 import com.amazonaws.services.chime.sdkdemo.ui.screens.DevicesScreen
@@ -114,7 +114,7 @@ class DemoActivity : ComponentActivity() {
                 MeetingActions.CAMERA_ON -> c.startVideo()
                 MeetingActions.CAMERA_OFF -> c.stopVideo()
                 MeetingActions.LEAVE -> {
-                    c.leave()
+                    c.leave("Leave in the notification or picture in picture")
                     // Leaving from the picture-in-picture window closes it rather than shrinking the Left screen into it.
                     if (vm.inPictureInPicture) moveTaskToBack(true)
                 }
@@ -146,7 +146,7 @@ class DemoActivity : ComponentActivity() {
     ) { uri -> uri?.let(vm::addBackgroundImage) }
 
     private val requiredPermissions: Array<String>
-        get() = (AudioDeviceCapabilities.InputAndOutput.requiredPermissions() + Manifest.permission.CAMERA).distinct().toTypedArray()
+        get() = (MeetingController.audioDeviceCapabilities(vm.config.string("audioDevices")).requiredPermissions() + Manifest.permission.CAMERA).distinct().toTypedArray()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -438,10 +438,11 @@ class DemoActivity : ComponentActivity() {
         vm.callServiceRunning = false
     }
 
-    // Recreated for a configuration change, the activity only unbinds; the meeting's service keeps running.
+    // The view model stops the meeting's service: after a configuration change it keeps running, and when the activity
+    // finishes it stops once the meeting has been left.
     override fun onDestroy() {
         unregisterReceiver(meetingActionReceiver)
-        if (isFinishing) stopMicrophoneService() else unbindCallService()
+        unbindCallService()
         super.onDestroy()
     }
 
