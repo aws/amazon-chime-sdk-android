@@ -55,7 +55,7 @@ class DemoConfig(context: Context, private val builtInServerUrl: String) {
     val serverUrl: String
         get() {
             val raw = string("serverUrl").ifBlank { builtInServerUrl }.trim()
-            return if (raw.endsWith("/")) raw else "$raw/"
+            return if (raw.isEmpty() || raw.endsWith("/")) raw else "$raw/"
         }
 
     fun rememberName() = prefs.edit().putString(KEY_NAME, name).apply()

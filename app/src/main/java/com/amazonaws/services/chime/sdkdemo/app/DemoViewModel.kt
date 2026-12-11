@@ -185,7 +185,7 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                screen = Screen.Failed(false, e.message ?: e.toString())
+                showFailure(false, e)
             } finally {
                 joining = false
             }
@@ -361,11 +361,16 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
         } catch (e: Exception) {
             c.release()
             controller = null
-            screen = Screen.Failed(true, e.message ?: e.toString())
+            showFailure(true, e)
             return
         }
         startMicrophoneService()
         screen = Screen.Meeting
+    }
+
+    private fun showFailure(joinStage: Boolean, e: Exception) {
+        logger().error(TAG, "Join failed: $e")
+        screen = Screen.Failed(joinStage, e.message ?: e.toString())
     }
 
     // Meeting
@@ -416,7 +421,7 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 controller?.release()
                 controller = null
-                screen = Screen.Failed(true, e.message ?: e.toString())
+                showFailure(true, e)
                 return@launch
             } finally {
                 joining = false
@@ -460,6 +465,7 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
+        private const val TAG = "DemoViewModel"
         private const val LOOKUP_DEBOUNCE_MS = 400L
     }
 }

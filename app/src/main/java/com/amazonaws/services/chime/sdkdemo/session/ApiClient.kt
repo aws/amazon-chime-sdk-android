@@ -12,6 +12,7 @@ import com.amazonaws.services.chime.sdk.meetings.session.MediaPlacement
 import com.amazonaws.services.chime.sdk.meetings.session.Meeting
 import com.amazonaws.services.chime.sdk.meetings.session.MeetingFeatures
 import com.amazonaws.services.chime.sdk.meetings.session.MeetingSessionConfiguration
+import com.amazonaws.services.chime.sdkdemo.config.Strings
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -94,8 +95,10 @@ class ApiClient(private val baseUrl: () -> String) {
     }
 
     private suspend fun request(method: String, path: String, params: Map<String, String>): String = withContext(Dispatchers.IO) {
+        val base = baseUrl()
+        if (base.isEmpty()) throw IOException(Strings.noServerUrl)
         val query = params.entries.joinToString("&") { (k, v) -> "${encode(k)}=${encode(v)}" }
-        val connection = URL("${baseUrl()}$path?$query").openConnection() as HttpURLConnection
+        val connection = URL("$base$path?$query").openConnection() as HttpURLConnection
         connection.requestMethod = method
         connection.connectTimeout = TIMEOUT_MS
         connection.readTimeout = TIMEOUT_MS
@@ -107,8 +110,8 @@ class ApiClient(private val baseUrl: () -> String) {
         val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
             ?.bufferedReader()?.use { it.readText() } ?: ""
         if (code !in 200..299) {
-            val message = runCatching { JSONObject(body).optString("error") }.getOrNull()?.ifEmpty { null } ?: "HTTP $code"
-            throw IOException("Server error: $message")
+            val error = runCatching { JSONObject(body).optString("error") }.getOrNull()?.ifEmpty { null }
+            throw IOException(Strings.serverError(code, error ?: body.trim().take(MAX_ERROR_BODY)))
         }
         body
     }
@@ -117,6 +120,7 @@ class ApiClient(private val baseUrl: () -> String) {
 
     companion object {
         private const val TIMEOUT_MS = 15_000
+        private const val MAX_ERROR_BODY = 200
         private const val NEAREST_REGION_URL = "https://nearest-media-region.l.chime.aws"
 
         fun parseJoinInfo(body: String): JoinInfo {

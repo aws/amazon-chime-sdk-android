@@ -236,6 +236,8 @@ object Strings {
     const val yourName = "Your name"
     const val mediaRegion = "Media region"
     const val couldNotJoin = "Could not join the meeting"
+    const val noServerUrl = "This build has no demo server URL. In Settings, turn on Show developer options and enter the Server URL."
+    fun serverError(status: Int, detail: String) = if (detail.isEmpty()) "Server error: HTTP $status" else "Server error: HTTP $status: $detail"
     const val unableToJoin = "Unable to join meeting"
     const val unableToJoinBody = "There was an issue joining that meeting. Check your connectivity and try again."
     const val backToJoin = "Back to join"
