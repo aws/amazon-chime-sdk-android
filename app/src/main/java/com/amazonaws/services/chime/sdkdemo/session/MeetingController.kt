@@ -45,6 +45,7 @@ import com.amazonaws.services.chime.sdk.meetings.audiovideo.audio.activespeakerd
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.audio.activespeakerpolicy.DefaultActiveSpeakerPolicy
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.contentshare.ContentShareObserver
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.contentshare.ContentShareStatus
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.contentshare.ContentShareStatusCode
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.metric.MetricsObserver
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.metric.ObservableMetric
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.LocalVideoConfiguration
@@ -213,9 +214,12 @@ class MeetingController(
     private var shareConnection: ServiceConnection? = null
     private var released = false
 
-    /** A share was accepted and its capture is starting; Share stays disabled until it is up or has failed. */
+    /** A share was accepted and its capture is starting. */
     var shareStarting by mutableStateOf(false)
         private set
+
+    /** The screen is being captured for a share, whether or not the meeting has it yet; Share then stops it. */
+    val shareActive: Boolean get() = sharing || shareStarting
 
     // Whether join() started a session, which release() then stops.
     private var joined = false
@@ -865,7 +869,15 @@ class MeetingController(
         }
     }
 
+    /** False, with the reason shown, when the meeting already has as many content shares as it allows. */
+    fun canStartScreenShare(): Boolean {
+        if (participants.values.count { it.isContent && !it.isSelf } < MAX_CONTENT_SHARES) return true
+        toasts.show(Strings.contentShareRefused)
+        return false
+    }
+
     fun stopScreenShare() {
+        main.removeCallbacks(contentShareCheck)
         shareStarting = false
         shareConnection?.let {
             shareConnection = null
@@ -880,7 +892,15 @@ class MeetingController(
         sharing = false
     }
 
+    private val contentShareCheck = Runnable {
+        if (screenShare != null && !participants.containsKey("$selfAttendeeId#content")) {
+            toasts.show(Strings.contentShareRefused)
+            stopScreenShare()
+        }
+    }
+
     override fun onContentShareStarted() = ui {
+        if (!contentShareStarted) main.postDelayed(contentShareCheck, CONTENT_SHARE_JOIN_TIMEOUT_MS)
         contentShareStarted = true
         sharing = true
         shareStarting = false
@@ -888,6 +908,7 @@ class MeetingController(
 
     override fun onContentShareStopped(status: ContentShareStatus) = ui {
         if (!contentShareStarted && screenShare != null) toasts.show(Strings.contentShareRefused)
+        if (contentShareStarted && screenShare != null && status.statusCode != ContentShareStatusCode.OK) toasts.show(Strings.contentShareFailed)
         contentShareStarted = false
         sharing = false
         if (screenShare != null) stopScreenShare()
@@ -1129,6 +1150,8 @@ class MeetingController(
         private const val TILE_REACTION_MS = 4000L
         private const val DEFAULT_VIDEO_MAX_BITRATE_KBPS = 1400
         private const val LEAVE_TIMEOUT_MS = 5000L
+        private const val MAX_CONTENT_SHARES = 2
+        private const val CONTENT_SHARE_JOIN_TIMEOUT_MS = 10_000L
 
         /** A value of the Audio devices option as the SDK's capabilities. */
         fun audioDeviceCapabilities(option: String): AudioDeviceCapabilities = when (option) {

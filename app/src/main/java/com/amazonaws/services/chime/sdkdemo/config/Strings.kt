@@ -153,6 +153,7 @@ object Strings {
     const val messageTooLong = "That message is too long to send."
     fun shareReplaced(name: String) = "$name started sharing, so your share stopped."
     const val contentShareRefused = "Sharing could not start: the meeting already has as many content shares as it allows."
+    const val contentShareFailed = "Sharing stopped: the content share connection failed."
     const val replicaCannotSend = "Promote to the primary meeting to send messages"
     fun videoTileOptions(name: String) = "Video tile options, $name"
     const val pinned = "Pinned"

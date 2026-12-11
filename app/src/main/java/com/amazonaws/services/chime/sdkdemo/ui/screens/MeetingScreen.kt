@@ -607,10 +607,10 @@ private fun Dock(c: MeetingController, vm: DemoViewModel, compact: Boolean, pane
         ) { c.toggleVideo() }
         if (!compact) {
             DockButton(
-                if (c.sharing) Strings.stopShare else Strings.share, "buttonShare",
-                icon = if (c.sharing) Icons.AutoMirrored.Filled.StopScreenShare else Icons.AutoMirrored.Filled.ScreenShare,
-                state = if (c.sharing) DockState.FeatureOn else DockState.Normal, enabled = !c.contentDisabled && !disabledForReplica && !c.shareStarting, showLabel = true
-            ) { if (c.sharing) c.stopScreenShare() else vm.requestScreenCapture() }
+                if (c.shareActive) Strings.stopShare else Strings.share, "buttonShare",
+                icon = if (c.shareActive) Icons.AutoMirrored.Filled.StopScreenShare else Icons.AutoMirrored.Filled.ScreenShare,
+                state = if (c.shareActive) DockState.FeatureOn else DockState.Normal, enabled = !c.contentDisabled && !disabledForReplica, showLabel = true
+            ) { if (c.shareActive) c.stopScreenShare() else if (c.canStartScreenShare()) vm.requestScreenCapture() }
             DockButton(
                 if (c.handRaised) Strings.reactHandRaised else Strings.react, "buttonReact",
                 icon = if (c.handRaised) Icons.Filled.PanTool else Icons.Filled.EmojiEmotions,
@@ -744,10 +744,10 @@ private fun moreEntries(
     if (phone) {
         val disabledForReplica = c.isReplica && !c.promoted
         entries += MenuEntry(
-            if (c.sharing) Strings.stopShare else Strings.shareScreen,
-            icon = if (c.sharing) Icons.AutoMirrored.Filled.StopScreenShare else Icons.AutoMirrored.Filled.ScreenShare,
-            enabled = !c.contentDisabled && !disabledForReplica && !c.shareStarting
-        ) { if (c.sharing) c.stopScreenShare() else vm.requestScreenCapture() }
+            if (c.shareActive) Strings.stopShare else Strings.shareScreen,
+            icon = if (c.shareActive) Icons.AutoMirrored.Filled.StopScreenShare else Icons.AutoMirrored.Filled.ScreenShare,
+            enabled = !c.contentDisabled && !disabledForReplica
+        ) { if (c.shareActive) c.stopScreenShare() else if (c.canStartScreenShare()) vm.requestScreenCapture() }
     }
     if (c.isReplica) entries += MenuEntry(if (c.promoted) Strings.demote else Strings.promote, icon = Icons.Filled.WorkspacePremium) { c.togglePromotion() }
     if (c.transcriptionActive) entries += MenuEntry(Strings.transcript, icon = Icons.Filled.ClosedCaption) { onPanel(Panel.Transcript) }
