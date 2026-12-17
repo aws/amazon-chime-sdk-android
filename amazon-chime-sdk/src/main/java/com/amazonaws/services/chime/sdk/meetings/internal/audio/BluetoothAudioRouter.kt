@@ -45,4 +45,20 @@ internal interface BluetoothAudioRouter {
      * After cancellation, neither the success nor failure callback will be invoked.
      */
     fun cancelPendingOperation()
+
+    /**
+     * Registers the system listener this router needs to confirm Bluetooth routing.
+     *
+     * The router starts monitoring when it is created. Call this again after [stopMonitoring]
+     * to reuse the router, for example when the same meeting session is started again.
+     * Calling it while already monitoring has no effect.
+     */
+    fun startMonitoring()
+
+    /**
+     * Cancels any pending operation and unregisters the system listener registered by
+     * [startMonitoring], so the system no longer holds a reference to this router.
+     * Calling it while not monitoring has no effect.
+     */
+    fun stopMonitoring()
 }

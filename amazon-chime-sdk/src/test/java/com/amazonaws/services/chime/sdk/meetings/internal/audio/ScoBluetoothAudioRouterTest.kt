@@ -329,6 +329,59 @@ class ScoBluetoothAudioRouterTest {
         verify { audioManager.isBluetoothScoOn = true }
     }
 
+    // ========== Listener lifecycle tests ==========
+
+    @Test
+    fun `stopMonitoring should unregister the SCO state receiver`() {
+        val registered = capturedReceiver
+
+        router.stopMonitoring()
+
+        verify(exactly = 1) { context.unregisterReceiver(registered) }
+    }
+
+    @Test
+    fun `stopMonitoring should do nothing when called twice`() {
+        router.stopMonitoring()
+        router.stopMonitoring()
+
+        verify(exactly = 1) { context.unregisterReceiver(any()) }
+    }
+
+    @Test
+    fun `stopMonitoring should cancel a pending routing operation`() {
+        router.routeToBluetoothDevice(
+            mediaDevice = testMediaDevice,
+            route = testRoute,
+            onSuccess = { _, _ -> successCallbackInvoked = true },
+            onFailure = { failureCallbackInvoked = true }
+        )
+
+        router.stopMonitoring()
+        simulateScoStateChange(
+            state = AudioManager.SCO_AUDIO_STATE_CONNECTED,
+            previousState = AudioManager.SCO_AUDIO_STATE_CONNECTING
+        )
+
+        assertFalse("Success callback should not be invoked", successCallbackInvoked)
+        assertFalse("Failure callback should not be invoked", failureCallbackInvoked)
+    }
+
+    @Test
+    fun `startMonitoring should do nothing while already monitoring`() {
+        router.startMonitoring()
+
+        verify(exactly = 1) { context.registerReceiver(any(), any<IntentFilter>()) }
+    }
+
+    @Test
+    fun `startMonitoring should register the receiver again after stopMonitoring`() {
+        router.stopMonitoring()
+        router.startMonitoring()
+
+        verify(exactly = 2) { context.registerReceiver(any(), any<IntentFilter>()) }
+    }
+
     // ========== Helper methods ==========
 
     /**

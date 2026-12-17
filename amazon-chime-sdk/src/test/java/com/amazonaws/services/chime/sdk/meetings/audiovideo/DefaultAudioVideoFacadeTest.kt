@@ -21,6 +21,7 @@ import com.amazonaws.services.chime.sdk.meetings.audiovideo.metric.MetricsObserv
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.LocalVideoConfiguration
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoSource
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoTileController
+import com.amazonaws.services.chime.sdk.meetings.device.DefaultDeviceController
 import com.amazonaws.services.chime.sdk.meetings.device.DeviceChangeObserver
 import com.amazonaws.services.chime.sdk.meetings.device.DeviceController
 import com.amazonaws.services.chime.sdk.meetings.device.MediaDevice
@@ -35,6 +36,7 @@ import io.mockk.MockKAnnotations
 import io.mockk.every
 import io.mockk.impl.annotations.InjectMockKs
 import io.mockk.impl.annotations.MockK
+import io.mockk.mockk
 import io.mockk.mockkClass
 import io.mockk.mockkStatic
 import io.mockk.verify
@@ -217,6 +219,42 @@ class DefaultAudioVideoFacadeTest {
         audioVideoFacade.stop()
         verify { audioVideoController.stop() }
         verify { mockAppStateMonitor.stop() }
+    }
+
+    @Test
+    fun `stop should stop device monitoring when using DefaultDeviceController`() {
+        val defaultDeviceController = mockk<DefaultDeviceController>(relaxed = true)
+        val facade = createFacade(defaultDeviceController)
+
+        facade.stop()
+
+        verify { audioVideoController.stop() }
+        verify(exactly = 1) { defaultDeviceController.stopMonitoringDevices() }
+    }
+
+    @Test
+    fun `start should start device monitoring when using DefaultDeviceController`() {
+        mockkStatic(ContextCompat::class)
+        val defaultDeviceController = mockk<DefaultDeviceController>(relaxed = true)
+        val facade = createFacade(defaultDeviceController)
+
+        facade.start(AudioVideoConfiguration(audioDeviceCapabilities = AudioDeviceCapabilities.None))
+
+        verify(exactly = 1) { defaultDeviceController.startMonitoringDevices() }
+    }
+
+    private fun createFacade(deviceController: DeviceController): DefaultAudioVideoFacade {
+        return DefaultAudioVideoFacade(
+            context,
+            audioVideoController,
+            realtimeController,
+            deviceController,
+            videoTileController,
+            activeSpeakerDetector,
+            contentShareController,
+            eventAnalyticsController,
+            mockAppStateMonitor
+        )
     }
 
     @Test

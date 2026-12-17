@@ -6,6 +6,9 @@
 ### Removed
 * **Breaking** Removed support for Android 5.0, 5.1 and 6.0 (API 21 to 23). Apps building with the Amazon Chime SDK must set `minSdkVersion` to 24 (Android 7.0) or above. Android 7.0 is the minimum version supported and tested with libwebrtc M157, the new WebRTC version the media library is built on.
 
+### Fixed
+* Fixed threads and listeners that each `DefaultMeetingSession` left behind after `audioVideo.stop()`. The internal `DefaultCameraCaptureSource` is now created only when it is used (`startLocalVideo()` without a source, or `switchCamera()`) and is released when the session stops, so its `HandlerThread` no longer outlives the session. `DefaultDeviceController` and the Bluetooth audio routers now unregister their `AudioDeviceCallback`, broadcast receivers and communication device listener when the session stops, and register them again if the same session is started again.
+
 ## [0.25.5] - 2026-08-25
 
 ### Changed

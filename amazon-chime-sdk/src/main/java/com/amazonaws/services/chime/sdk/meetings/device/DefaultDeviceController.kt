@@ -81,11 +81,25 @@ class DefaultDeviceController @VisibleForTesting internal constructor(
 
     private val TAG = "DefaultDeviceController"
 
+    private var isMonitoringDevices = false
+
     init {
+        startMonitoringDevices()
+    }
+
+    /**
+     * Registers the system callbacks that report audio device changes, and lets the Bluetooth
+     * router listen for routing changes. Called on creation and again when a stopped session is
+     * started again. Calling it while already monitoring has no effect.
+     */
+    @Synchronized
+    internal fun startMonitoringDevices() {
+        if (isMonitoringDevices) return
+
         if (buildVersion >= AUDIO_MANAGER_API_LEVEL) {
             registerAudioDeviceCallback()
         } else {
-            receiver = object : BroadcastReceiver() {
+            val deviceReceiver = receiver ?: object : BroadcastReceiver() {
                 override fun onReceive(context: Context?, intent: Intent?) {
                     // There is gap between notification and audioManager recognizing bluetooth devices
                     if (intent?.action == BluetoothDevice.ACTION_ACL_CONNECTED) {
@@ -94,12 +108,42 @@ class DefaultDeviceController @VisibleForTesting internal constructor(
                     notifyAudioDeviceChange()
                 }
             }
-            context.registerReceiver(receiver, IntentFilter(Intent.ACTION_HEADSET_PLUG))
-            context.registerReceiver(receiver, IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED))
+            receiver = deviceReceiver
+            context.registerReceiver(deviceReceiver, IntentFilter(Intent.ACTION_HEADSET_PLUG))
+            context.registerReceiver(deviceReceiver, IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED))
             context.registerReceiver(
-                receiver, IntentFilter(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+                deviceReceiver, IntentFilter(BluetoothDevice.ACTION_ACL_DISCONNECTED)
             )
         }
+        bluetoothAudioRouter.startMonitoring()
+        isMonitoringDevices = true
+    }
+
+    /**
+     * Unregisters everything [startMonitoringDevices] registered, so that the system services no
+     * longer hold a reference to this controller (and, through it, to the audio and video client
+     * controllers) after the session stops. Calling it while not monitoring has no effect.
+     */
+    @SuppressLint("NewApi")
+    @Synchronized
+    internal fun stopMonitoringDevices() {
+        if (!isMonitoringDevices) return
+        isMonitoringDevices = false
+
+        if (buildVersion >= AUDIO_MANAGER_API_LEVEL) {
+            audioDeviceCallback?.let { audioManager.unregisterAudioDeviceCallback(it) }
+            audioDeviceCallback = null
+        } else {
+            // One call removes every filter registered for this receiver.
+            receiver?.let {
+                try {
+                    context.unregisterReceiver(it)
+                } catch (exception: IllegalArgumentException) {
+                    logger.warn(TAG, "Audio device receiver was not registered: ${exception.message}")
+                }
+            }
+        }
+        bluetoothAudioRouter.stopMonitoring()
     }
 
     @SuppressLint("NewApi")

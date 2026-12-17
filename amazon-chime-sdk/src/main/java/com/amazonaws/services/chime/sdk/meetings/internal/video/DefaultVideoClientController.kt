@@ -63,22 +63,25 @@ class DefaultVideoClientController(
 
     private val gson = Gson()
 
+    // The internal capture source starts its own HandlerThread, so it is only created when it is
+    // actually used (startLocalVideo() without a source, switchCamera()) and is released in
+    // stopAndDestroy(). Apps that pass their own VideoSource never create it.
+    private var internalCameraCaptureSource: DefaultCameraCaptureSource? = null
+    private val internalCaptureSourceLock = Any()
     private val cameraCaptureSource: DefaultCameraCaptureSource
+        get() = synchronized(internalCaptureSourceLock) {
+            internalCameraCaptureSource ?: DefaultCameraCaptureSource(
+                context,
+                logger,
+                DefaultSurfaceTextureCaptureSourceFactory(logger, eglCoreFactory),
+                eventAnalyticsController
+            ).also { internalCameraCaptureSource = it }
+        }
     private var videoSourceAdapter = VideoSourceAdapter()
     private var isUsingInternalCaptureSource = false
     private val videoClientStopMutex = Mutex()
     init {
         videoClientStateController.bindLifecycleHandler(this)
-
-        val surfaceTextureCaptureSourceFactory =
-            DefaultSurfaceTextureCaptureSourceFactory(logger, eglCoreFactory)
-        cameraCaptureSource =
-            DefaultCameraCaptureSource(
-                context,
-                logger,
-                surfaceTextureCaptureSourceFactory,
-                eventAnalyticsController
-            )
     }
 
     private var videoClient: VideoClient? = null
@@ -106,6 +109,9 @@ class DefaultVideoClientController(
                 // Race conditions in video client stop functions may lead to crashes at pointer deallocation
                 // if multiple such threads are called at the same time.
                 videoClientStateController.stop()
+
+                // Quit the internal capture source's thread before the EGL core goes away.
+                releaseInternalCaptureSource()
 
                 // We put release eglCore under mutex as a race condition may decrease its reference counter
                 // below 0 and cause crashes if multiple such calls happen together.
@@ -316,6 +322,19 @@ class DefaultVideoClientController(
         if (isUsingInternalCaptureSource) {
             cameraCaptureSource.stop()
             isUsingInternalCaptureSource = false
+        }
+    }
+
+    /**
+     * Stops the internal capture source if needed and quits its HandlerThread. A later
+     * startLocalVideo() creates a new one, so the session can still be started again.
+     */
+    private fun releaseInternalCaptureSource() {
+        synchronized(internalCaptureSourceLock) {
+            val source = internalCameraCaptureSource ?: return
+            stopInternalCaptureSourceIfRunning()
+            source.release()
+            internalCameraCaptureSource = null
         }
     }
 }
