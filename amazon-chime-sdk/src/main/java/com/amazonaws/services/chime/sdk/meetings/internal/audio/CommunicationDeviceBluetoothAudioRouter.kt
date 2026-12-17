@@ -60,21 +60,30 @@ internal class CommunicationDeviceBluetoothAudioRouter(
     private var communicationDeviceChangedListener: AudioManager.OnCommunicationDeviceChangedListener? = null
 
     init {
-        setupCommunicationDeviceListener()
+        startMonitoring()
     }
 
     /**
      * Sets up the OnCommunicationDeviceChangedListener for monitoring device changes.
      */
-    private fun setupCommunicationDeviceListener() {
-        communicationDeviceChangedListener = AudioManager.OnCommunicationDeviceChangedListener { device ->
+    @Synchronized
+    override fun startMonitoring() {
+        if (communicationDeviceChangedListener != null) return
+
+        val listener = AudioManager.OnCommunicationDeviceChangedListener { device ->
             logger.debug(TAG, "Communication device changed: ${device?.productName}, type=${device?.type}, id=${device?.id}")
             onCommunicationDeviceChanged(device)
         }
-        audioManager.addOnCommunicationDeviceChangedListener(
-            context.mainExecutor,
-            communicationDeviceChangedListener!!
-        )
+        audioManager.addOnCommunicationDeviceChangedListener(context.mainExecutor, listener)
+        communicationDeviceChangedListener = listener
+    }
+
+    @Synchronized
+    override fun stopMonitoring() {
+        cancelPendingOperation()
+        val listener = communicationDeviceChangedListener ?: return
+        communicationDeviceChangedListener = null
+        audioManager.removeOnCommunicationDeviceChangedListener(listener)
     }
 
     override fun routeToBluetoothDevice(

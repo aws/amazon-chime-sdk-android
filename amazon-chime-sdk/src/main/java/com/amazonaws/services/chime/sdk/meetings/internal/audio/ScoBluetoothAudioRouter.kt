@@ -52,14 +52,17 @@ internal class ScoBluetoothAudioRouter(
     private var scoStateReceiver: BroadcastReceiver? = null
 
     init {
-        setupScoStateReceiver()
+        startMonitoring()
     }
 
     /**
      * Sets up the BroadcastReceiver for ACTION_SCO_AUDIO_STATE_UPDATED.
      */
-    private fun setupScoStateReceiver() {
-        scoStateReceiver = object : BroadcastReceiver() {
+    @Synchronized
+    override fun startMonitoring() {
+        if (scoStateReceiver != null) return
+
+        val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 val state = intent?.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, -1) ?: return
                 val previousState = intent.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_PREVIOUS_STATE, -1)
@@ -68,9 +71,22 @@ internal class ScoBluetoothAudioRouter(
         }
 
         context.registerReceiver(
-            scoStateReceiver,
+            receiver,
             IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED)
         )
+        scoStateReceiver = receiver
+    }
+
+    @Synchronized
+    override fun stopMonitoring() {
+        cancelPendingOperation()
+        val receiver = scoStateReceiver ?: return
+        scoStateReceiver = null
+        try {
+            context.unregisterReceiver(receiver)
+        } catch (exception: IllegalArgumentException) {
+            logger.warn(TAG, "SCO state receiver was not registered: ${exception.message}")
+        }
     }
 
     override fun routeToBluetoothDevice(

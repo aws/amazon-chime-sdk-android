@@ -107,6 +107,7 @@ class DefaultVideoClientControllerTest {
         mockkConstructor(DefaultCameraCaptureSource::class)
         every { anyConstructed<DefaultCameraCaptureSource>().start() } just runs
         every { anyConstructed<DefaultCameraCaptureSource>().stop() } just runs
+        every { anyConstructed<DefaultCameraCaptureSource>().release() } just runs
         val slot = slot<Runnable>()
         every { anyConstructed<Handler>().post(capture(slot)) } answers {
             slot.captured.run()
@@ -136,6 +137,51 @@ class DefaultVideoClientControllerTest {
 
         coVerify(exactly = 1, timeout = TestConstant.globalScopeTimeoutMs) { mockVideoClientStateController.stop() }
         coVerify(exactly = 1, timeout = TestConstant.globalScopeTimeoutMs) { mockEglCore.release() }
+    }
+
+    @Test
+    fun `stopAndDestroy should stop and release internal camera capture source if it was used`() {
+        every { mockVideoClientStateController.canAct(any()) } returns true
+        testVideoClientController.startLocalVideo()
+
+        runBlockingTest {
+            testVideoClientController.stopAndDestroy()
+        }
+
+        coVerify(exactly = 1, timeout = TestConstant.globalScopeTimeoutMs) {
+            anyConstructed<DefaultCameraCaptureSource>().release()
+        }
+        verify(exactly = 1) { anyConstructed<DefaultCameraCaptureSource>().stop() }
+    }
+
+    @Test
+    fun `stopAndDestroy should not touch internal camera capture source when app supplies its own source`() {
+        every { mockVideoClientStateController.canAct(any()) } returns true
+        testVideoClientController.startLocalVideo(mockVideoSource)
+
+        runBlockingTest {
+            testVideoClientController.stopAndDestroy()
+        }
+
+        coVerify(exactly = 1, timeout = TestConstant.globalScopeTimeoutMs) { mockEglCore.release() }
+        verify(exactly = 0) { anyConstructed<DefaultCameraCaptureSource>().release() }
+        verify(exactly = 0) { anyConstructed<DefaultCameraCaptureSource>().stop() }
+    }
+
+    @Test
+    fun `startLocalVideo should create a new internal camera capture source after stopAndDestroy`() {
+        every { mockVideoClientStateController.canAct(any()) } returns true
+        testVideoClientController.startLocalVideo()
+        runBlockingTest {
+            testVideoClientController.stopAndDestroy()
+        }
+        coVerify(exactly = 1, timeout = TestConstant.globalScopeTimeoutMs) {
+            anyConstructed<DefaultCameraCaptureSource>().release()
+        }
+
+        testVideoClientController.startLocalVideo()
+
+        verify(exactly = 2) { anyConstructed<DefaultCameraCaptureSource>().start() }
     }
 
     @Test

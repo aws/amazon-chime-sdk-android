@@ -474,6 +474,40 @@ class CommunicationDeviceBluetoothAudioRouterTest {
         assertFalse("Success callback should not be invoked", successCallbackInvoked)
     }
 
+    // ========== Listener lifecycle tests ==========
+
+    @Test
+    fun `stopMonitoring should remove the communication device listener`() {
+        val registered = capturedListener!!
+
+        router.stopMonitoring()
+
+        verify(exactly = 1) { audioManager.removeOnCommunicationDeviceChangedListener(registered) }
+    }
+
+    @Test
+    fun `stopMonitoring should do nothing when called twice`() {
+        router.stopMonitoring()
+        router.stopMonitoring()
+
+        verify(exactly = 1) { audioManager.removeOnCommunicationDeviceChangedListener(any()) }
+    }
+
+    @Test
+    fun `startMonitoring should do nothing while already monitoring`() {
+        router.startMonitoring()
+
+        verify(exactly = 1) { audioManager.addOnCommunicationDeviceChangedListener(any(), any()) }
+    }
+
+    @Test
+    fun `startMonitoring should add the listener again after stopMonitoring`() {
+        router.stopMonitoring()
+        router.startMonitoring()
+
+        verify(exactly = 2) { audioManager.addOnCommunicationDeviceChangedListener(any(), any()) }
+    }
+
     // ========== Helper methods ==========
 
     /**
