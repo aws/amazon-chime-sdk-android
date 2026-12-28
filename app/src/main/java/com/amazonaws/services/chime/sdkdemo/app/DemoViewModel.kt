@@ -451,11 +451,14 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    override fun onCleared() {
+    /** The app was swiped away from Recents: the meeting is left, and the call service stops once it has been. */
+    fun onTaskRemoved() {
         val c = controller
         controller = null
-        if (c == null) stopCallService() else c.leaveAndRelease(::stopCallService)
-        super.onCleared()
+        closeOverlays()
+        toasts.clearAll()
+        screen = Screen.Join
+        if (c == null) stopCallService() else c.leaveAndRelease("the app was removed from Recents", ::stopCallService)
     }
 
     private fun stopCallService() {

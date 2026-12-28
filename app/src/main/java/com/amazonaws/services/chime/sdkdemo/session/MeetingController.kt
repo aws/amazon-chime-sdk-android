@@ -319,7 +319,7 @@ class MeetingController(
     fun leave(reason: String) = stopSession(reason)
 
     /** Leaves, waits until the session has stopped (or [LEAVE_TIMEOUT_MS] passed), then releases and calls [onReleased]. */
-    fun leaveAndRelease(onReleased: () -> Unit) {
+    fun leaveAndRelease(reason: String, onReleased: () -> Unit) {
         if (!joined || sessionStopped) {
             release()
             onReleased()
@@ -331,7 +331,7 @@ class MeetingController(
         }
         onLeft = { done() }
         main.postDelayed(done, LEAVE_TIMEOUT_MS)
-        stopSession("the app was closed")
+        stopSession(reason)
     }
 
     // Only a full stop ends the video client: when the server ends the session, the SDK stops audio alone.

@@ -135,7 +135,11 @@ class LocalCamera(
 
     fun stop() {
         if (released) return
-        capture.stop()
+        try {
+            capture.stop()
+        } catch (e: Exception) {
+            logger.warn(TAG, "Stopping the camera failed: $e")
+        }
         isOn = false
     }
 

@@ -36,7 +36,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -88,7 +87,7 @@ private data class CallState(
 )
 
 class DemoActivity : ComponentActivity() {
-    private val vm: DemoViewModel by viewModels()
+    private val vm: DemoViewModel by lazy { (application as DemoApplication).viewModel }
     private var microphoneService: MicrophoneService? = null
     private var serviceBound = false
     private var notificationPermissionAsked = false
@@ -438,8 +437,6 @@ class DemoActivity : ComponentActivity() {
         vm.callServiceRunning = false
     }
 
-    // The view model stops the meeting's service: after a configuration change it keeps running, and when the activity
-    // finishes it stops once the meeting has been left.
     override fun onDestroy() {
         unregisterReceiver(meetingActionReceiver)
         unbindCallService()
