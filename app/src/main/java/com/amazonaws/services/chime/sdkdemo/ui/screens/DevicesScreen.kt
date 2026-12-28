@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.FiberManualRecord
@@ -98,7 +99,9 @@ import com.amazonaws.services.chime.sdkdemo.ui.components.rememberHaptics
 import com.amazonaws.services.chime.sdkdemo.ui.theme.Demo
 import com.amazonaws.services.chime.sdkdemo.ui.theme.Radius
 
-private enum class Picker { Microphone, Speaker, Camera }
+enum class DeviceRow { Microphone, Speaker, Camera, Resolution }
+
+private enum class Picker { Microphone, Speaker, Camera, Resolution }
 
 fun effectLabel(effect: String) = when (effect) {
     "blur" -> Strings.effectBlur
@@ -125,17 +128,13 @@ fun cameraMenuEntries(camera: LocalCamera, config: DemoConfig): List<MenuEntry> 
         }
     }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DevicesScreen(vm: DemoViewModel, c: MeetingController, hasMicPermission: Boolean, openAppSettings: () -> Unit) {
     val colors = Demo.colors
     val config = vm.config
-    var picker by remember { mutableStateOf<Picker?>(null) }
     val camera = c.camera
     val haptic = rememberHaptics()
-    val audioDevices = MeetingController.audioDeviceCapabilities(config.string("audioDevices"))
-    val micUsed = audioDevices == AudioDeviceCapabilities.InputAndOutput
-    val speakerUsed = audioDevices != AudioDeviceCapabilities.None
+    val micUsed = MeetingController.audioDeviceCapabilities(config.string("audioDevices")) == AudioDeviceCapabilities.InputAndOutput
     Column(Modifier.fillMaxSize().background(colors.bg).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             // When the screen is tall enough, the preview takes the height the four device rows leave; otherwise scroll.
@@ -188,28 +187,7 @@ fun DevicesScreen(vm: DemoViewModel, c: MeetingController, hasMicPermission: Boo
                         }
                     }
                 }
-                Column {
-                    FieldLabel(Strings.microphone)
-                    if (!micUsed) {
-                        SelectButton(Strings.notUsedByAudioDevices(config.choiceLabel("audioDevices")), Icons.Filled.MicOff, tag = "pickerMicrophone", trailing = Icons.Filled.ChevronRight, label = Strings.microphone) { vm.settingsTab = Group.Audio }
-                    } else {
-                        SelectButton(if (hasMicPermission) audioDeviceLabel(vm.chosenAudioDevice) else Strings.deviceSelectionUnavailable, Icons.Filled.Mic, tag = "pickerMicrophone", label = Strings.microphone) { picker = Picker.Microphone }
-                    }
-                    if (micUsed && !hasMicPermission) ProblemLine(Strings.microphoneAccessOff, Strings.openSettings, openAppSettings)
-                }
-                Column {
-                    FieldLabel(Strings.speaker)
-                    if (!speakerUsed) {
-                        SelectButton(Strings.notUsedByAudioDevices(config.choiceLabel("audioDevices")), Icons.AutoMirrored.Filled.VolumeOff, tag = "pickerSpeaker", trailing = Icons.Filled.ChevronRight, label = Strings.speaker) { vm.settingsTab = Group.Audio }
-                    } else {
-                        SelectButton(audioDeviceLabel(vm.chosenAudioDevice ?: c.audioDevices.firstOrNull()), Icons.AutoMirrored.Filled.VolumeUp, tag = "pickerSpeaker", label = Strings.speaker) { picker = Picker.Speaker }
-                    }
-                }
-                Column {
-                    FieldLabel(Strings.camera)
-                    SelectButton(cameraLabel(camera.device), Icons.Filled.Videocam, tag = "pickerCamera", label = Strings.camera) { picker = Picker.Camera }
-                    camera.problem?.let { ProblemLine(it.message, if (it == CameraProblem.AccessOff) Strings.openSettings else null, openAppSettings) }
-                }
+                DevicePickers(vm, c, listOf(DeviceRow.Microphone, DeviceRow.Speaker, DeviceRow.Camera), inMeeting = false, hasMicPermission, openAppSettings)
                 Column {
                     FieldLabel(Strings.backgroundEffect)
                     SelectButton(effectLabel(config.string("backgroundEffect")), Icons.Filled.AutoAwesome, tag = "pickerBackground", trailing = Icons.Filled.ChevronRight, label = Strings.backgroundEffect) { vm.settingsTab = Group.Video }
@@ -227,6 +205,85 @@ fun DevicesScreen(vm: DemoViewModel, c: MeetingController, hasMicPermission: Boo
             }
         }
     }
+}
+
+/**
+ * The Microphone, Speaker, Camera and Resolution rows with their sheets, on the device page and in Settings > Audio and
+ * Video. In the meeting they change the devices in use; before it, the ones the meeting joins with.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DevicePickers(
+    vm: DemoViewModel,
+    c: MeetingController,
+    rows: List<DeviceRow>,
+    inMeeting: Boolean,
+    hasMicPermission: Boolean,
+    openAppSettings: () -> Unit,
+    inlineLevel: Boolean = false
+) {
+    val colors = Demo.colors
+    val config = vm.config
+    var picker by remember { mutableStateOf<Picker?>(null) }
+    val camera = c.camera
+    val audioOption = if (inMeeting) c.joinedAudioDevices else config.string("audioDevices")
+    val audioDevices = MeetingController.audioDeviceCapabilities(audioOption)
+    val micUsed = audioDevices == AudioDeviceCapabilities.InputAndOutput
+    val speakerUsed = audioDevices != AudioDeviceCapabilities.None
+    val notUsed = Strings.notUsedByAudioDevices(config.choiceLabel("audioDevices", audioOption))
+    val speakerDevice = if (inMeeting) c.activeAudioDevice else vm.chosenAudioDevice ?: c.audioDevices.firstOrNull()
+    val showLevel = micUsed && hasMicPermission && (!inMeeting || c.micAvailable)
+    val level = if (inMeeting) {
+        if (c.muted) 0 else ((c.participants[c.selfAttendeeId]?.level ?: 0f) * 100).toInt()
+    } else {
+        vm.micLevel
+    }
+    @Composable
+    fun LevelRow() {
+        Row(Modifier.padding(top = 10.dp).semantics { contentDescription = Strings.inputLevel }, verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.GraphicEq, null, Modifier.size(18.dp), tint = colors.textMuted)
+            Spacer(Modifier.size(12.dp))
+            LevelBar(level)
+        }
+    }
+    if (inlineLevel && showLevel && !inMeeting) {
+        DisposableEffect(Unit) {
+            vm.startMeter()
+            onDispose { vm.stopMeter() }
+        }
+    }
+    rows.forEach { row ->
+        when (row) {
+            DeviceRow.Microphone -> Column {
+                FieldLabel(Strings.microphone)
+                if (!micUsed) {
+                    SelectButton(notUsed, Icons.Filled.MicOff, tag = "pickerMicrophone", trailing = Icons.Filled.ChevronRight, label = Strings.microphone) { vm.settingsTab = Group.Audio }
+                } else {
+                    val label = if (!hasMicPermission) Strings.deviceSelectionUnavailable else audioDeviceLabel(if (inMeeting) c.activeAudioDevice else vm.chosenAudioDevice)
+                    SelectButton(label, Icons.Filled.Mic, tag = "pickerMicrophone", label = Strings.microphone) { picker = Picker.Microphone }
+                }
+                if (micUsed && !hasMicPermission) ProblemLine(Strings.microphoneAccessOff, Strings.openSettings, openAppSettings)
+                if (inlineLevel && showLevel) LevelRow()
+            }
+            DeviceRow.Speaker -> Column {
+                FieldLabel(Strings.speaker)
+                if (!speakerUsed) {
+                    SelectButton(notUsed, Icons.AutoMirrored.Filled.VolumeOff, tag = "pickerSpeaker", trailing = Icons.Filled.ChevronRight, label = Strings.speaker) { vm.settingsTab = Group.Audio }
+                } else {
+                    SelectButton(audioDeviceLabel(speakerDevice), Icons.AutoMirrored.Filled.VolumeUp, tag = "pickerSpeaker", label = Strings.speaker) { picker = Picker.Speaker }
+                }
+            }
+            DeviceRow.Camera -> Column {
+                FieldLabel(Strings.camera)
+                SelectButton(cameraLabel(camera.device), Icons.Filled.Videocam, tag = "pickerCamera", label = Strings.camera) { picker = Picker.Camera }
+                camera.problem?.let { ProblemLine(it.message, if (it == CameraProblem.AccessOff) Strings.openSettings else null, openAppSettings) }
+            }
+            DeviceRow.Resolution -> Column {
+                FieldLabel(Strings.resolution)
+                SelectButton(Strings.resolutionValue(camera.format.width, camera.format.height), Icons.Filled.CenterFocusStrong, tag = "pickerResolution", label = Strings.resolution) { picker = Picker.Resolution }
+            }
+        }
+    }
     // A swipe or scrim tap must not close the microphone sheet while its test records.
     val keepWhileTesting = remember { { value: SheetValue -> value != SheetValue.Hidden || vm.micTestLabel == null } }
     picker?.let { which ->
@@ -237,26 +294,24 @@ fun DevicesScreen(vm: DemoViewModel, c: MeetingController, hasMicPermission: Boo
         ) {
             when (which) {
                 Picker.Microphone -> {
-                    DisposableEffect(Unit) {
-                        vm.startMeter()
-                        onDispose { vm.stopMeter() }
+                    if (!inlineLevel && !inMeeting) {
+                        DisposableEffect(Unit) {
+                            vm.startMeter()
+                            onDispose { vm.stopMeter() }
+                        }
                     }
+                    val noiseSuppression = config.bool("noiseSuppression")
                     MenuList(
-                        listOf(
+                        listOfNotNull(
                             MenuEntry.header(Strings.microphone),
                             MenuEntry.custom { Text(Strings.microphoneFollowsSpeaker, color = colors.textMuted, fontSize = 13.sp) },
                             MenuEntry.separator(),
-                            MenuEntry(Strings.noiseSuppression, Strings.noiseSuppressionDescription, Icons.Filled.GraphicEq, checked = config.bool("noiseSuppression")) {
-                                config.set("noiseSuppression", !config.bool("noiseSuppression"))
-                            },
-                            MenuEntry.custom {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { contentDescription = Strings.inputLevel }) {
-                                    Icon(Icons.Filled.GraphicEq, null, Modifier.size(18.dp), tint = colors.textMuted)
-                                    Spacer(Modifier.size(12.dp))
-                                    LevelBar(vm.micLevel)
-                                }
-                            },
+                            MenuEntry(Strings.noiseSuppression, Strings.noiseSuppressionDescription, Icons.Filled.GraphicEq, checked = noiseSuppression) {
+                                if (inMeeting) c.setNoiseSuppression(!noiseSuppression) else config.set("noiseSuppression", !noiseSuppression)
+                            }.takeIf { !inMeeting || c.micAvailable },
+                            MenuEntry.custom { LevelRow() }.takeIf { !inlineLevel && showLevel },
                             MenuEntry(vm.micTestLabel ?: Strings.testMicrophone, if (hasMicPermission) Strings.testMicrophoneDescription else Strings.microphoneAccessOff, Icons.Filled.FiberManualRecord, enabled = vm.micTestLabel == null && hasMicPermission, keepOpen = true) { vm.testMicrophone() }
+                                .takeIf { !inMeeting }
                         ),
                         onDismiss = { if (vm.micTestLabel == null) picker = null }
                     )
@@ -264,17 +319,35 @@ fun DevicesScreen(vm: DemoViewModel, c: MeetingController, hasMicPermission: Boo
                 Picker.Speaker -> MenuList(
                     listOf(MenuEntry.header(Strings.speaker)) +
                         c.audioDevices.map { device ->
-                            MenuEntry(device.label, checked = device == (vm.chosenAudioDevice ?: c.audioDevices.firstOrNull()), choice = true) {
-                                vm.chosenAudioDevice = device
-                                vm.config.rememberDevice("audio", device.label)
+                            MenuEntry(device.label, checked = device == speakerDevice, choice = true) {
+                                if (inMeeting) {
+                                    c.chooseAudioDevice(device)
+                                } else {
+                                    vm.chosenAudioDevice = device
+                                    vm.config.rememberDevice("audio", device.label)
+                                }
                             }
-                        } + listOf(
+                        } + if (inMeeting) emptyList() else listOf(
                         MenuEntry.separator(),
                         MenuEntry(if (vm.testSoundPlaying) Strings.playing else Strings.playTestSound, Strings.playTestSoundDescription, Icons.Filled.PlayArrow, enabled = !vm.testSoundPlaying, keepOpen = true) { vm.playTestSound() }
                     ),
                     onDismiss = { picker = null }
                 )
                 Picker.Camera -> MenuList(cameraMenuEntries(camera, vm.config), onDismiss = { picker = null })
+                Picker.Resolution -> {
+                    val formats = camera.formats()
+                    MenuList(
+                        listOf(MenuEntry.header(Strings.resolution)) + if (formats.isEmpty()) {
+                            listOf(MenuEntry(Strings.deviceSelectionUnavailable, enabled = false) {})
+                        } else {
+                            formats.map { format ->
+                                val current = format.width == camera.format.width && format.height == camera.format.height
+                                MenuEntry(Strings.resolutionValue(format.width, format.height), checked = current, choice = true) { camera.selectFormat(format) }
+                            }
+                        },
+                        onDismiss = { picker = null }
+                    )
+                }
             }
         }
     }

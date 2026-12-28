@@ -141,13 +141,12 @@ fun SettingsScreen(vm: DemoViewModel, inMeeting: Boolean, copy: (String) -> Unit
                 HorizontalDivider(Modifier.padding(top = 8.dp), color = colors.border)
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp)) {
                     val shown = if (filter.isBlank()) OPTIONS.filter { it.group == tab && visible(it) } else OPTIONS.filter { visible(it) }
-                    if (filter.isBlank() && tab == Group.Video) VideoSection(vm)
+                    if (filter.isBlank() && tab == Group.Audio) AudioSection(vm, inMeeting)
+                    if (filter.isBlank() && tab == Group.Video) VideoSection(vm, inMeeting)
                     var lastHeading: String? = null
                     shown.forEach { option ->
                         val heading = if (filter.isBlank()) option.section else listOfNotNull(option.group.label, option.section).joinToString(" · ")
-                        if (heading != lastHeading && heading != null) {
-                            Text(heading.uppercase(), color = colors.textMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp).semantics { heading() })
-                        }
+                        if (heading != lastHeading && heading != null) SectionHeading(heading)
                         lastHeading = heading
                         OptionRow(vm, option, inMeeting)
                     }
@@ -201,7 +200,22 @@ private fun FullScreenDialogWindow(dark: Boolean) {
 }
 
 @Composable
-private fun VideoSection(vm: DemoViewModel) {
+private fun SectionHeading(text: String) {
+    Text(text.uppercase(), color = Demo.colors.textMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp).semantics { heading() })
+}
+
+/** The device page's Microphone, input level and Speaker, when there is a meeting to take the devices from. */
+@Composable
+private fun AudioSection(vm: DemoViewModel, inMeeting: Boolean) {
+    val controller = vm.controller ?: return
+    SectionHeading(Strings.devicesSection)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        DevicePickers(vm, controller, listOf(DeviceRow.Microphone, DeviceRow.Speaker), inMeeting, vm.hasMicPermission(), vm.openAppSettings, inlineLevel = true)
+    }
+}
+
+@Composable
+private fun VideoSection(vm: DemoViewModel, inMeeting: Boolean) {
     val colors = Demo.colors
     val config = vm.config
     val controller = vm.controller
@@ -212,9 +226,16 @@ private fun VideoSection(vm: DemoViewModel) {
             onDispose { controller.setSettingsPreviewOpen(false) }
         }
     }
+    if (controller != null && !controller.videoDisabled) SectionHeading(Strings.camera)
     if (camera != null && camera.isOn) {
         Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(Radius.m).background(colors.tileBg).size(width = 260.dp, height = 195.dp)) {
             CameraPreview(camera, vm.eglCoreFactory, camera.isFrontFacing && config.bool("mirrorSelfView"), Modifier.fillMaxSize())
+        }
+    }
+    if (controller != null && !controller.videoDisabled) {
+        val rows = if (config.bool("developerMode")) listOf(DeviceRow.Camera, DeviceRow.Resolution) else listOf(DeviceRow.Camera)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            DevicePickers(vm, controller, rows, inMeeting, vm.hasMicPermission(), vm.openAppSettings)
         }
     }
     Text(Strings.backgroundColors.uppercase(), color = colors.textMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp).semantics { heading() })

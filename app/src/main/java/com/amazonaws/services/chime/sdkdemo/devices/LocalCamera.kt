@@ -66,6 +66,9 @@ class LocalCamera(
         private set
     var device by mutableStateOf(capture.device)
         private set
+    var format by mutableStateOf(capture.format)
+        private set
+    private var maxResolution: VideoResolution? = null
 
     /** Called with the new source when the effect changes while it is being sent. */
     var onSourceChanged: ((VideoSource) -> Unit)? = null
@@ -109,8 +112,25 @@ class LocalCamera(
 
     /** Caps capture at the meeting's maximum and aims for it; the SDK otherwise aims for 960 x 720 under any cap. */
     fun setMaxResolution(resolution: VideoResolution) {
+        maxResolution = resolution
         capture.setMaxResolution(resolution)
-        if (resolution.width > 0 && resolution.height > 0) capture.format = VideoCaptureFormat(resolution.width, resolution.height, MAX_FPS)
+        if (resolution.width > 0 && resolution.height > 0) selectFormat(VideoCaptureFormat(resolution.width, resolution.height, MAX_FPS))
+    }
+
+    /** The current camera's capture sizes up to the meeting's maximum, one per size, largest first. */
+    fun formats(): List<VideoCaptureFormat> {
+        val current = device ?: return emptyList()
+        val max = maxResolution?.takeIf { it.width > 0 && it.height > 0 }
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        return MediaDevice.listSupportedVideoCaptureFormats(manager, current, MAX_FPS, max?.width ?: Int.MAX_VALUE, max?.height ?: Int.MAX_VALUE)
+            .distinctBy { it.width to it.height }
+            .sortedByDescending { it.width * it.height }
+    }
+
+    /** Restarts a running camera at the new size. */
+    fun selectFormat(choice: VideoCaptureFormat) {
+        capture.format = choice
+        format = choice
     }
 
     fun select(choice: MediaDevice) {
