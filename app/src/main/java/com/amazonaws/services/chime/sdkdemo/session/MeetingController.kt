@@ -210,6 +210,8 @@ class MeetingController(
     private var joinOrder = 0L
     private var joinedAtMs = 0L
     private var contentShareStarted = false
+    private var contentShareClientRunning = false
+    private var stopAfterContentShare: Runnable? = null
     private var screenShare: ScreenShareManager? = null
     private var shareConnection: ServiceConnection? = null
     private var released = false
@@ -339,7 +341,17 @@ class MeetingController(
         if (sessionStopped) return
         sessionStopped = true
         logger.info(TAG, "Stopping the session: $reason")
-        audioVideo.stop()
+        if (!contentShareClientRunning) {
+            audioVideo.stop()
+            return
+        }
+        val stop = Runnable {
+            stopAfterContentShare = null
+            audioVideo.stop()
+        }
+        stopAfterContentShare = stop
+        main.postDelayed(stop, CONTENT_SHARE_STOP_TIMEOUT_MS)
+        stopScreenShare()
     }
 
     fun endForEveryone() {
@@ -365,6 +377,7 @@ class MeetingController(
         tiles.keys.toList().forEach { audioVideo.unbindVideoView(it) }
         if (joined) stopSession("released")
         released = true
+        stopAfterContentShare?.run()
         main.removeCallbacksAndMessages(null)
         audioVideo.removeAudioVideoObserver(this)
         audioVideo.removeRealtimeObserver(this)
@@ -841,7 +854,11 @@ class MeetingController(
                 manager.screenCaptureConnectionService = this
                 manager.addObserver(object : CaptureSourceObserver {
                     // The start callback is posted, so it can arrive after the share was stopped or the meeting released.
-                    override fun onCaptureStarted() = ui { if (screenShare === manager) audioVideo.startContentShare(manager) }
+                    override fun onCaptureStarted() = ui {
+                        if (screenShare !== manager) return@ui
+                        audioVideo.startContentShare(manager)
+                        contentShareClientRunning = true
+                    }
 
                     override fun onCaptureStopped() = ui { stopScreenShare() }
 
@@ -910,8 +927,13 @@ class MeetingController(
         if (!contentShareStarted && screenShare != null) toasts.show(Strings.contentShareRefused)
         if (contentShareStarted && screenShare != null && status.statusCode != ContentShareStatusCode.OK) toasts.show(Strings.contentShareFailed)
         contentShareStarted = false
+        contentShareClientRunning = false
         sharing = false
         if (screenShare != null) stopScreenShare()
+        stopAfterContentShare?.let {
+            main.removeCallbacks(it)
+            it.run()
+        }
     }
 
     // Chat
@@ -1152,6 +1174,7 @@ class MeetingController(
         private const val LEAVE_TIMEOUT_MS = 5000L
         private const val MAX_CONTENT_SHARES = 2
         private const val CONTENT_SHARE_JOIN_TIMEOUT_MS = 10_000L
+        private const val CONTENT_SHARE_STOP_TIMEOUT_MS = 2000L
 
         /** A value of the Audio devices option as the SDK's capabilities. */
         fun audioDeviceCapabilities(option: String): AudioDeviceCapabilities = when (option) {
