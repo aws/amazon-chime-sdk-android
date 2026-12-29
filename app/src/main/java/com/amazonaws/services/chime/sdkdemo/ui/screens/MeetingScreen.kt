@@ -78,7 +78,9 @@ import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LowPriority
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.NetworkWifi1Bar
@@ -152,6 +154,8 @@ import com.amazonaws.services.chime.sdkdemo.session.MeetingController
 import com.amazonaws.services.chime.sdkdemo.session.REACTION_EMOJI
 import com.amazonaws.services.chime.sdkdemo.session.StageItem
 import com.amazonaws.services.chime.sdkdemo.session.StageLayout
+import com.amazonaws.services.chime.sdkdemo.session.TILE_VIDEO_PRIORITIES
+import com.amazonaws.services.chime.sdkdemo.session.TILE_VIDEO_RESOLUTIONS
 import com.amazonaws.services.chime.sdkdemo.ui.components.ButtonKind
 import com.amazonaws.services.chime.sdkdemo.ui.components.ComposableContent
 import com.amazonaws.services.chime.sdkdemo.ui.components.ComposableTinted
@@ -177,6 +181,8 @@ private sealed class Sheet {
     object Camera : Sheet()
     object Details : Sheet()
     data class TileOptions(val item: StageItem) : Sheet()
+    data class TileResolution(val attendeeId: String) : Sheet()
+    data class TilePriority(val attendeeId: String) : Sheet()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -360,7 +366,22 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
                 Sheet.Audio -> MenuList(audioEntries(c, vm), onDismiss = close)
                 Sheet.Camera -> MenuList(cameraEntries(c, vm), onDismiss = close)
                 Sheet.Details -> MeetingDetails(c, config, onCopy = { vm.copyJoinLink(copy) }, onShare = { share(config.shareUrl()) })
-                is Sheet.TileOptions -> MenuList(tileEntries(c, vm, current.item), onDismiss = close)
+                is Sheet.TileOptions -> MenuList(
+                    tileEntries(c, vm, current.item, onResolution = { sheet = Sheet.TileResolution(it) }, onPriority = { sheet = Sheet.TilePriority(it) }),
+                    onDismiss = close
+                )
+                is Sheet.TileResolution -> MenuList(
+                    tileChoiceEntries(Strings.videoResolution, Strings.videoResolutionNote, TILE_VIDEO_RESOLUTIONS, c.subscriptionOf(current.attendeeId).second) {
+                        c.chooseVideoResolution(current.attendeeId, it)
+                    },
+                    onDismiss = close
+                )
+                is Sheet.TilePriority -> MenuList(
+                    tileChoiceEntries(Strings.videoPriority, Strings.videoPriorityNote, TILE_VIDEO_PRIORITIES, c.subscriptionOf(current.attendeeId).first) {
+                        c.chooseVideoPriority(current.attendeeId, it)
+                    },
+                    onDismiss = close
+                )
             }
         }
     }
@@ -806,7 +827,7 @@ private fun cameraEntries(c: MeetingController, vm: DemoViewModel): List<MenuEnt
             MenuEntry(Strings.applyBackgroundEffects, icon = Icons.Filled.AutoAwesome) { vm.settingsTab = Group.Video }
         )
 
-private fun tileEntries(c: MeetingController, vm: DemoViewModel, item: StageItem): List<MenuEntry> {
+private fun tileEntries(c: MeetingController, vm: DemoViewModel, item: StageItem, onResolution: (String) -> Unit, onPriority: (String) -> Unit): List<MenuEntry> {
     val tile = (item as? StageItem.Video)?.tile ?: return emptyList()
     if (tile.isLocal) {
         val mirrored = vm.config.bool("mirrorSelfView")
@@ -816,11 +837,22 @@ private fun tileEntries(c: MeetingController, vm: DemoViewModel, item: StageItem
         )
     }
     val pinned = c.pinned == tile.attendeeId
-    return listOf(
+    val entries = mutableListOf(
         MenuEntry(if (pinned) Strings.unpin else Strings.pinToStage, icon = Icons.Filled.PushPin) { c.togglePin(tile.attendeeId) },
         MenuEntry(if (tile.pauseState == VideoPauseState.Unpaused) Strings.pauseVideo else Strings.resumeVideo, icon = if (tile.pauseState == VideoPauseState.Unpaused) Icons.Filled.Pause else Icons.Filled.PlayArrow) { c.togglePause(tile) }
     )
+    if (!tile.isContent) {
+        val (priority, resolution) = c.subscriptionOf(tile.attendeeId)
+        entries += MenuEntry.separator()
+        entries += MenuEntry(Strings.videoResolution, TILE_VIDEO_RESOLUTIONS.first { it.first == resolution }.second, Icons.Filled.HighQuality) { onResolution(tile.attendeeId) }
+        entries += MenuEntry(Strings.videoPriority, TILE_VIDEO_PRIORITIES.first { it.first == priority }.second, Icons.Filled.LowPriority) { onPriority(tile.attendeeId) }
+    }
+    return entries
 }
+
+private fun <T> tileChoiceEntries(title: String, note: String, choices: List<Pair<T, String>>, current: T, choose: (T) -> Unit): List<MenuEntry> =
+    listOf(MenuEntry.header(title), MenuEntry.custom { Text(note, color = Demo.colors.textMuted, fontSize = 13.sp) }) +
+        choices.map { (value, label) -> MenuEntry(label, checked = value == current, choice = true) { choose(value) } }
 
 private const val AUTO_HIDE_MS = 4000L
 private const val CAPTIONS_HIDE_MS = 6000L

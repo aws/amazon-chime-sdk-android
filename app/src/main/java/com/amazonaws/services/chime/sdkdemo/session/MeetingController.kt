@@ -232,6 +232,10 @@ class MeetingController(
 
     /** The priority and resolution last sent for each subscribed source. */
     private val subscribed = mutableMapOf<String, Pair<VideoPriority, VideoResolution>>()
+
+    /** The Video resolution and Video priority chosen in a remote video's tile menu, for the rest of the meeting. */
+    private val videoResolutionChoices = mutableStateMapOf<String, VideoResolution>()
+    private val videoPriorityChoices = mutableStateMapOf<String, VideoPriority>()
     private val speakingRefresh = Runnable {
         val now = System.currentTimeMillis()
         participants.values.forEach { it.speaking = !it.isContent && (it.level > 0f || (speakingUntil[it.attendeeId] ?: 0L) > now) }
@@ -821,20 +825,26 @@ class MeetingController(
      */
     fun updateSubscriptions() {
         val pageIds = Stage.pageAttendeeIds(this).toSet()
-        val featured = pinned ?: featuredSpeaker
-        val wanted = remoteSources.keys.filter { id -> id.endsWith("#content") || id in pageIds }.associateWith { id ->
-            when {
-                id.endsWith("#content") -> VideoPriority.Highest to VideoResolution.High
-                id == featured -> VideoPriority.High to VideoResolution.High
-                else -> VideoPriority.Medium to VideoResolution.Medium
-            }
-        }
+        val wanted = remoteSources.keys.filter { id -> id.endsWith("#content") || id in pageIds }.associateWith(::subscriptionOf)
         val added = wanted.filter { (id, setting) -> subscribed[id] != setting }
             .map { (id, setting) -> remoteSources.getValue(id) to VideoSubscriptionConfiguration(setting.first, setting.second) }.toMap()
         val removed = subscribed.keys.filter { it !in wanted }.mapNotNull { remoteSources[it] }
         subscribed.clear()
         subscribed.putAll(wanted)
         if (added.isNotEmpty() || removed.isNotEmpty()) audioVideo.updateVideoSourceSubscriptions(added, removed.toTypedArray())
+    }
+
+    fun subscriptionOf(attendeeId: String): Pair<VideoPriority, VideoResolution> =
+        videoSubscription(attendeeId, pinned ?: featuredSpeaker, videoResolutionChoices[attendeeId], videoPriorityChoices[attendeeId])
+
+    fun chooseVideoResolution(attendeeId: String, resolution: VideoResolution) {
+        videoResolutionChoices[attendeeId] = resolution
+        updateSubscriptions()
+    }
+
+    fun chooseVideoPriority(attendeeId: String, priority: VideoPriority) {
+        videoPriorityChoices[attendeeId] = priority
+        updateSubscriptions()
     }
 
     // Content share
