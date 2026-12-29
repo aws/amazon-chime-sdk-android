@@ -50,6 +50,7 @@ import com.amazonaws.services.chime.sdk.meetings.audiovideo.metric.MetricsObserv
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.metric.ObservableMetric
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.LocalVideoConfiguration
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.RemoteVideoSource
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoContentHint
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoPauseState
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoPriority
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoResolution
@@ -860,7 +861,9 @@ class MeetingController(
                     context, logger, DefaultSurfaceTextureCaptureSourceFactory(logger, eglCoreFactory), resultCode, data
                 )
                 source.setMaxResolution(joinInfo.configuration.features.contentMaxResolution)
-                val manager = ScreenShareManager(source, context)
+                val hint = if (config.bool("optimizeForVideoClip")) VideoContentHint.Motion else source.contentHint
+                logger.info(TAG, "Sharing the screen with content hint $hint")
+                val manager = ScreenShareManager(source, context, hint)
                 manager.screenCaptureConnectionService = this
                 manager.addObserver(object : CaptureSourceObserver {
                     // The start callback is posted, so it can arrive after the share was stopped or the meeting released.

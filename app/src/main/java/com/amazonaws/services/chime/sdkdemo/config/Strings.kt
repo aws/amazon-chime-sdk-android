@@ -214,6 +214,8 @@ object Strings {
     const val seriesAudio = "Audio"
     fun chartMax(value: String) = "$value max"
     const val shareScreen = "Share screen"
+    const val optimizeForVideoClip = "Optimize for video clip"
+    const val takesEffectNextShare = "Takes effect when sharing next starts"
     const val panelGeneric = "panel"
     const val reactionsBar = "Reactions"
     const val chatEmpty = "Messages go to everyone in the meeting and are gone when it ends."

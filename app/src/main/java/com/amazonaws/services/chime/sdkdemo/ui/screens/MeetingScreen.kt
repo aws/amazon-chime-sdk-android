@@ -83,6 +83,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LowPriority
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.NetworkWifi1Bar
 import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.Pause
@@ -769,6 +770,12 @@ private fun moreEntries(
             icon = if (c.shareActive) Icons.AutoMirrored.Filled.StopScreenShare else Icons.AutoMirrored.Filled.ScreenShare,
             enabled = !c.contentDisabled && !disabledForReplica
         ) { if (c.shareActive) c.stopScreenShare() else if (c.canStartScreenShare()) vm.requestScreenCapture() }
+    }
+    if (!c.contentDisabled) {
+        entries += MenuEntry(
+            Strings.optimizeForVideoClip, if (c.shareActive) Strings.takesEffectNextShare else null, Icons.Filled.Movie,
+            checked = config.bool("optimizeForVideoClip"), keepOpen = true
+        ) { config.set("optimizeForVideoClip", !config.bool("optimizeForVideoClip")) }
     }
     if (c.isReplica) entries += MenuEntry(if (c.promoted) Strings.demote else Strings.promote, icon = Icons.Filled.WorkspacePremium) { c.togglePromotion() }
     if (c.transcriptionActive) entries += MenuEntry(Strings.transcript, icon = Icons.Filled.ClosedCaption) { onPanel(Panel.Transcript) }
