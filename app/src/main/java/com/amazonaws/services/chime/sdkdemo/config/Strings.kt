@@ -222,6 +222,7 @@ object Strings {
     fun closePanel(name: String) = "Close ${name.lowercase()}"
     const val connectionReady = "Your connection is ready"
     const val microphoneFollowsSpeaker = "Uses the audio route chosen under Speaker."
+    fun inputDevice(product: String, kind: String) = "$product ($kind)"
     const val connectionTcpOnly = "UDP is blocked, so audio and video will go over TCP, which can add delay."
     const val connectionBlockedAll = "Neither UDP nor TCP reaches the media servers. Allow UDP 3478 or TCP 443 to *.chime.aws."
     fun connectionNoSignaling(reason: String) = "Could not reach the meeting: $reason."

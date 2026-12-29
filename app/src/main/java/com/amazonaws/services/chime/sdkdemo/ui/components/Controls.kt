@@ -302,10 +302,13 @@ class MenuEntry(
     val destructive: Boolean = false,
     /** A checked entry that is one choice of several (a radio row) rather than an on/off toggle. */
     val choice: Boolean = false,
+    /** A row that only informs; it cannot be tapped. */
+    val info: Boolean = false,
     val onClick: () -> Unit = {}
 ) {
     companion object {
         fun header(text: String) = MenuEntry(text, header = true)
+        fun info(label: String, description: String?, icon: ImageVector) = MenuEntry(label, description, icon, info = true)
         fun separator() = MenuEntry("", separator = true)
         fun custom(content: ComposableContent) = MenuEntry("", content = content)
     }
@@ -328,7 +331,7 @@ fun MenuList(entries: List<MenuEntry>, onDismiss: () -> Unit) {
                     Modifier
                         .fillMaxWidth()
                         .clip(Radius.s)
-                        .entryInteraction(entry, onDismiss)
+                        .then(if (entry.info) Modifier.semantics(mergeDescendants = true) {} else Modifier.entryInteraction(entry, onDismiss))
                         .padding(horizontal = 10.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {

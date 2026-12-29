@@ -11,6 +11,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -64,6 +67,7 @@ import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.capture.Defaul
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.gl.EglCoreFactory
 import com.amazonaws.services.chime.sdk.meetings.device.DeviceChangeObserver
 import com.amazonaws.services.chime.sdk.meetings.device.MediaDevice
+import com.amazonaws.services.chime.sdk.meetings.device.MediaDeviceType
 import com.amazonaws.services.chime.sdk.meetings.realtime.RealtimeObserver
 import com.amazonaws.services.chime.sdk.meetings.realtime.TranscriptEventObserver
 import com.amazonaws.services.chime.sdk.meetings.realtime.datamessage.DataMessage
@@ -652,6 +656,25 @@ class MeetingController(
         val kbps = videoMaxBitrateKbps
         if (kbps != null) videoBitrateCapped = true
         return LocalVideoConfiguration(kbps ?: if (videoBitrateCapped) DEFAULT_VIDEO_MAX_BITRATE_KBPS else 0)
+    }
+
+    /** The input the meeting records from as the system reports it, else the audio route, which the input follows. */
+    fun microphoneLabel(): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val input = context.getSystemService(AudioManager::class.java)?.activeRecordingConfigurations?.firstNotNullOfOrNull { it.audioDevice }
+            if (input != null) {
+                val product = input.productName.toString()
+                val kind = when (input.type) {
+                    AudioDeviceInfo.TYPE_BUILTIN_MIC -> Strings.microphone
+                    AudioDeviceInfo.TYPE_WIRED_HEADSET -> MediaDeviceType.AUDIO_WIRED_HEADSET.toString()
+                    AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE -> MediaDeviceType.AUDIO_USB_HEADSET.toString()
+                    AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET -> MediaDeviceType.AUDIO_BLUETOOTH.toString()
+                    else -> null
+                }
+                return if (kind == null) product else Strings.inputDevice(product, kind)
+            }
+        }
+        return activeAudioDevice?.label ?: Strings.deviceSelectionUnavailable
     }
 
     fun chooseAudioDevice(device: MediaDevice) {

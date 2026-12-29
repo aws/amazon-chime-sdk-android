@@ -81,6 +81,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LowPriority
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Movie
@@ -816,16 +817,25 @@ private fun moreEntries(
     return entries
 }
 
-private fun audioEntries(c: MeetingController, vm: DemoViewModel): List<MenuEntry> =
-    listOf(MenuEntry.header(Strings.speaker)) +
+private fun audioEntries(c: MeetingController, vm: DemoViewModel): List<MenuEntry> {
+    val microphone = when {
+        c.joinedAudioDevices != "inputAndOutput" ->
+            MenuEntry.info(Strings.notUsedByAudioDevices(vm.config.choiceLabel("audioDevices", c.joinedAudioDevices)), null, Icons.Filled.MicOff)
+        !c.micAvailable -> MenuEntry.info(Strings.microphoneBlockedLabel, Strings.microphoneAccessOff, Icons.Filled.MicOff)
+        else -> MenuEntry.info(c.microphoneLabel(), Strings.microphoneFollowsSpeaker, Icons.Filled.Mic)
+    }
+    return listOfNotNull(
+        MenuEntry.header(Strings.microphone),
+        microphone,
+        MenuEntry(Strings.noiseSuppression, Strings.noiseSuppressionDescription, Icons.Filled.GraphicEq, checked = vm.config.bool("noiseSuppression")) {
+            c.setNoiseSuppression(!vm.config.bool("noiseSuppression"))
+        }.takeIf { c.micAvailable },
+        MenuEntry.separator(),
+        MenuEntry.header(Strings.speaker)
+    ) +
         c.audioDevices.map { device -> MenuEntry(device.label, checked = device == c.activeAudioDevice, choice = true) { c.chooseAudioDevice(device) } } +
-        listOf(MenuEntry.separator()) +
-        listOfNotNull(
-            MenuEntry(Strings.noiseSuppression, Strings.noiseSuppressionDescription, Icons.Filled.GraphicEq, checked = vm.config.bool("noiseSuppression")) {
-                c.setNoiseSuppression(!vm.config.bool("noiseSuppression"))
-            }.takeIf { c.micAvailable },
-            MenuEntry(Strings.muteIncomingAudio, icon = Icons.AutoMirrored.Filled.VolumeOff, checked = c.playbackMuted) { c.togglePlaybackMute() }
-        )
+        MenuEntry(Strings.muteIncomingAudio, icon = Icons.AutoMirrored.Filled.VolumeOff, checked = c.playbackMuted) { c.togglePlaybackMute() }
+}
 
 private fun cameraEntries(c: MeetingController, vm: DemoViewModel): List<MenuEntry> =
     cameraMenuEntries(c.camera, vm.config) +

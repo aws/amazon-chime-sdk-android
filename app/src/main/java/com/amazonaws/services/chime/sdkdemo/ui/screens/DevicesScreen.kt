@@ -259,7 +259,11 @@ fun DevicePickers(
                 if (!micUsed) {
                     SelectButton(notUsed, Icons.Filled.MicOff, tag = "pickerMicrophone", trailing = Icons.Filled.ChevronRight, label = Strings.microphone) { vm.settingsTab = Group.Audio }
                 } else {
-                    val label = if (!hasMicPermission) Strings.deviceSelectionUnavailable else audioDeviceLabel(if (inMeeting) c.activeAudioDevice else vm.chosenAudioDevice)
+                    val label = when {
+                        !hasMicPermission -> Strings.deviceSelectionUnavailable
+                        inMeeting -> c.microphoneLabel()
+                        else -> audioDeviceLabel(vm.chosenAudioDevice)
+                    }
                     SelectButton(label, Icons.Filled.Mic, tag = "pickerMicrophone", label = Strings.microphone) { picker = Picker.Microphone }
                 }
                 if (micUsed && !hasMicPermission) ProblemLine(Strings.microphoneAccessOff, Strings.openSettings, openAppSettings)
