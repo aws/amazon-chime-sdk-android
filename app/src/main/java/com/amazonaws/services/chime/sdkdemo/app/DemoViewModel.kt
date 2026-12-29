@@ -39,6 +39,7 @@ import com.amazonaws.services.chime.sdkdemo.session.ApiClient
 import com.amazonaws.services.chime.sdkdemo.session.ConnectionCheck
 import com.amazonaws.services.chime.sdkdemo.session.ConnectionCheckResult
 import com.amazonaws.services.chime.sdkdemo.session.JoinInfo
+import com.amazonaws.services.chime.sdkdemo.session.JoinInfoOverride
 import com.amazonaws.services.chime.sdkdemo.session.JoinRequest
 import com.amazonaws.services.chime.sdkdemo.session.LeftReason
 import com.amazonaws.services.chime.sdkdemo.session.MeetingController
@@ -223,16 +224,23 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Settings > General > Override join info; null when the field is empty. */
+    val joinInfoOverride: Result<JoinInfo>?
+        get() = JoinInfoOverride.parse(config.string("joinInfoOverride"))
+
     fun continueFromJoin() {
-        if (joining || config.meeting.isBlank() || config.name.isBlank()) return
-        config.meeting = config.meeting.trim()
-        config.name = config.name.trim()
-        config.rememberName()
+        val override = joinInfoOverride
+        if (joining || override == null && (config.meeting.isBlank() || config.name.isBlank())) return
+        if (override == null) {
+            config.meeting = config.meeting.trim()
+            config.name = config.name.trim()
+            config.rememberName()
+        }
         joining = true
         viewModelScope.launch {
             try {
-                val info = api.join(joinRequest())
-                controller = newController(info)
+                val info = override?.getOrThrow() ?: api.join(joinRequest())
+                controller = newController(info, override != null)
                 chosenAudioDevice = null
                 if (hasPermissions()) showDevicePage() else screen = Screen.Permission(false)
             } catch (e: CancellationException) {
@@ -245,8 +253,8 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun newController(info: JoinInfo): MeetingController =
-        MeetingController(getApplication(), logger(), config, api, info, config.meeting, eglCoreFactory, toasts).also { c ->
+    private fun newController(info: JoinInfo, overridden: Boolean): MeetingController =
+        MeetingController(getApplication(), logger(), config, api, info, if (overridden) JoinInfoOverride.title(info) else config.meeting, eglCoreFactory, toasts).also { c ->
             c.setAppState(isAppStarted(), isAppResumed())
             // The remembered camera applies to the device page and to Rejoin alike.
             config.rememberedDevice("video")?.let { id -> c.camera.devices().firstOrNull { (it.id ?: it.label) == id }?.let(c.camera::select) }
@@ -459,13 +467,13 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
         joining = true
         viewModelScope.launch {
             try {
-                val found = api.lookupMeeting(config.meeting)
-                if (found?.exists == false) {
+                val override = joinInfoOverride
+                if (override == null && api.lookupMeeting(config.meeting)?.exists == false) {
                     screen = Screen.Left(LeftReason.Ended)
                     return@launch
                 }
-                val info = api.join(joinRequest())
-                val c = newController(info)
+                val info = override?.getOrThrow() ?: api.join(joinRequest())
+                val c = newController(info, override != null)
                 controller = c
                 val audio = config.rememberedDevice("audio")?.let { label -> c.audioDevices.firstOrNull { it.label == label } }
                 c.join(leftMuted ?: config.bool("joinMuted"), leftCameraOn ?: (config.bool("cameraOnAtJoin") && hasPermissions()), audio)

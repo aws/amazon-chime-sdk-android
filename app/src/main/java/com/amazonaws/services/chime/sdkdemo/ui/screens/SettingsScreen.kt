@@ -65,6 +65,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,6 +83,7 @@ import com.amazonaws.services.chime.sdkdemo.config.Option
 import com.amazonaws.services.chime.sdkdemo.config.OptionType
 import com.amazonaws.services.chime.sdkdemo.config.Strings
 import com.amazonaws.services.chime.sdkdemo.devices.BackgroundImages
+import com.amazonaws.services.chime.sdkdemo.session.JoinInfoOverride
 import com.amazonaws.services.chime.sdkdemo.ui.components.ButtonKind
 import com.amazonaws.services.chime.sdkdemo.ui.components.CameraPreview
 import com.amazonaws.services.chime.sdkdemo.ui.components.ComposableBoxContent
@@ -340,7 +342,15 @@ private fun OptionRow(vm: DemoViewModel, option: Option, inMeeting: Boolean) {
             Spacer(Modifier.size(6.dp))
             when (type) {
                 is OptionType.Select -> Segmented(type.choices, config.string(option.key), { set(it) })
-                is OptionType.Text -> DemoTextField(config.string(option.key), { set(it) }, placeholder = type.placeholder, autoCorrect = false)
+                is OptionType.Text -> if (type.multiline) {
+                    DemoTextField(
+                        config.string(option.key), { set(it) }, placeholder = type.placeholder, tag = "setting-${option.key}", imeAction = ImeAction.Default,
+                        singleLine = false, autoCorrect = false, lines = 7, monospace = true
+                    )
+                    if (option.key == "joinInfoOverride") JoinInfoOverrideStatus(config.string(option.key))
+                } else {
+                    DemoTextField(config.string(option.key), { set(it) }, placeholder = type.placeholder, autoCorrect = false)
+                }
                 is OptionType.Number -> DemoTextField(
                     config.int(option.key)?.toString() ?: "", { raw -> set(raw.toIntOrNull()?.coerceIn(type.min, type.max)) },
                     placeholder = type.placeholder, keyboardType = KeyboardType.Number
@@ -355,6 +365,19 @@ private fun OptionRow(vm: DemoViewModel, option: Option, inMeeting: Boolean) {
             MenuList(listOf(MenuEntry.header(option.label)) + type.choices.map { (value, label) -> MenuEntry(label, checked = value == config.string(option.key), choice = true) { set(value) } }, onDismiss = { choosing = false })
         }
     }
+}
+
+/** Which meeting Continue joins with the override, or why the text cannot be used. */
+@Composable
+private fun JoinInfoOverrideStatus(text: String) {
+    val result = remember(text) { JoinInfoOverride.parse(text) } ?: return
+    val colors = Demo.colors
+    val info = result.getOrNull()
+    Text(
+        if (info != null) Strings.joinInfoOverrideReady(JoinInfoOverride.title(info), JoinInfoOverride.name(info)) else result.exceptionOrNull()?.message ?: "",
+        color = if (info != null) colors.textMuted else colors.danger, fontSize = 12.sp,
+        modifier = Modifier.padding(top = 6.dp).testTag("settingJoinInfoOverrideStatus")
+    )
 }
 
 @Composable

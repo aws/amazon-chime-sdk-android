@@ -39,6 +39,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
@@ -60,6 +61,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -192,7 +194,9 @@ fun DemoTextField(
     enabled: Boolean = true,
     keyboardType: KeyboardType = KeyboardType.Text,
     autoCorrect: Boolean = true,
-    capitalization: KeyboardCapitalization = KeyboardCapitalization.None
+    capitalization: KeyboardCapitalization = KeyboardCapitalization.None,
+    lines: Int = 1,
+    monospace: Boolean = false
 ) {
     val colors = Demo.colors
     OutlinedTextField(
@@ -204,6 +208,9 @@ fun DemoTextField(
             .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier),
         placeholder = { Text(placeholder, color = colors.textMuted) },
         singleLine = singleLine,
+        minLines = lines,
+        maxLines = if (singleLine) 1 else lines,
+        textStyle = if (monospace) LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp) else LocalTextStyle.current,
         enabled = enabled,
         shape = Radius.s,
         keyboardOptions = KeyboardOptions(capitalization = capitalization, autoCorrectEnabled = autoCorrect, keyboardType = keyboardType, imeAction = imeAction),

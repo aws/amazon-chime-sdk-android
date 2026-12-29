@@ -143,7 +143,7 @@ fun DevicesScreen(vm: DemoViewModel, c: MeetingController, hasMicPermission: Boo
                 Modifier.widthIn(max = 920.dp).fillMaxSize().then(if (fits) Modifier else Modifier.verticalScroll(rememberScrollState())).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Text(Strings.joiningAs(c.title, config.name), color = colors.textMuted, fontSize = 14.sp)
+                Text(Strings.joiningAs(c.title, c.selfName), color = colors.textMuted, fontSize = 14.sp)
                 Box(if (fits) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) {
                     Box(
                         Modifier.heightIn(max = 480.dp).aspectRatio(3f / 4f, matchHeightConstraintsFirst = true).clip(Radius.l).background(colors.tileBg),

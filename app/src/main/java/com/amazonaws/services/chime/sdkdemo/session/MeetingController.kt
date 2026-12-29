@@ -113,6 +113,7 @@ class MeetingController(
     val audioVideo: AudioVideoFacade get() = session.audioVideo
     val camera = LocalCamera(context, logger, eglCoreFactory, session.eventAnalyticsController)
     val selfAttendeeId: String = joinInfo.configuration.credentials.attendeeId
+    val selfName: String = displayNameOf(joinInfo.configuration.credentials.externalUserId)
     val isReplica: Boolean = !joinInfo.primaryExternalMeetingId.isNullOrEmpty()
     val videoDisabled: Boolean = joinInfo.videoMaxResolution.equals("None", ignoreCase = true)
     val contentDisabled: Boolean = videoDisabled || joinInfo.contentMaxResolution.equals("None", ignoreCase = true)
