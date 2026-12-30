@@ -6,7 +6,6 @@
 package com.amazonaws.services.chime.sdk.meetings.internal.video
 
 import android.content.Context
-import android.hardware.camera2.CameraManager
 import com.amazonaws.services.chime.sdk.meetings.analytics.EventAnalyticsController
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.PrimaryMeetingPromotionObserver
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.LocalVideoConfiguration
@@ -64,7 +63,6 @@ class DefaultVideoClientController(
 
     private val gson = Gson()
 
-    // Owns a HandlerThread, so only startLocalVideo() creates it and stopAndDestroy() releases it.
     private var internalCameraCaptureSource: DefaultCameraCaptureSource? = null
     private val internalCaptureSourceLock = Any()
     private var lastInternalCamera: MediaDevice? = null
@@ -102,7 +100,6 @@ class DefaultVideoClientController(
                 // if multiple such threads are called at the same time.
                 videoClientStateController.stop()
 
-                // Quit the internal capture source's thread before the EGL core goes away.
                 releaseInternalCaptureSource()
 
                 // We put release eglCore under mutex as a race condition may decrease its reference counter
@@ -335,8 +332,7 @@ class DefaultVideoClientController(
             logger,
             DefaultSurfaceTextureCaptureSourceFactory(logger, eglCoreFactory),
             eventAnalyticsController,
-            context.getSystemService(Context.CAMERA_SERVICE) as CameraManager,
-            lastInternalCamera
+            initialDevice = lastInternalCamera
         ).also { source ->
             if (switchCameraOnCreate) {
                 source.switchCamera()
@@ -345,10 +341,6 @@ class DefaultVideoClientController(
             internalCameraCaptureSource = source
         }
 
-    /**
-     * Stops the internal capture source if needed and quits its HandlerThread. A later
-     * startLocalVideo() creates a new one, so the session can still be started again.
-     */
     private fun releaseInternalCaptureSource() {
         synchronized(internalCaptureSourceLock) {
             val source = internalCameraCaptureSource ?: return

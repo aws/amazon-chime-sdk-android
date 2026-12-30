@@ -81,23 +81,25 @@ class DefaultDeviceController @VisibleForTesting internal constructor(
 
     private val TAG = "DefaultDeviceController"
 
-    private var isMonitoringDevices = false
+    private var areDeviceCallbacksRegistered = false
 
     init {
-        startMonitoringDevices()
+        registerDeviceCallbacks()
     }
 
     /**
      * Registers the system callbacks that report audio device changes, and lets the Bluetooth
      * router listen for routing changes. Called on creation and again when a stopped session is
-     * started again. Calling it while already monitoring has no effect.
+     * started again. Calling it while already registered has no effect.
      */
+    @SuppressLint("NewApi")
     @Synchronized
-    internal fun startMonitoringDevices() {
-        if (isMonitoringDevices) return
+    internal fun registerDeviceCallbacks() {
+        if (areDeviceCallbacksRegistered) return
 
         if (buildVersion >= AUDIO_MANAGER_API_LEVEL) {
-            registerAudioDeviceCallback()
+            audioDeviceCallback = createAudioDeviceCallback()
+            audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
         } else {
             val deviceReceiver = receiver ?: object : BroadcastReceiver() {
                 override fun onReceive(context: Context?, intent: Intent?) {
@@ -116,25 +118,23 @@ class DefaultDeviceController @VisibleForTesting internal constructor(
             )
         }
         bluetoothAudioRouter.startMonitoring()
-        isMonitoringDevices = true
+        areDeviceCallbacksRegistered = true
     }
 
     /**
-     * Unregisters everything [startMonitoringDevices] registered, so that the system services no
-     * longer hold a reference to this controller (and, through it, to the audio and video client
-     * controllers) after the session stops. Calling it while not monitoring has no effect.
+     * Unregisters everything [registerDeviceCallbacks] registered and cancels any pending Bluetooth
+     * routing. Calling it while not registered has no effect.
      */
     @SuppressLint("NewApi")
     @Synchronized
-    internal fun stopMonitoringDevices() {
-        if (!isMonitoringDevices) return
-        isMonitoringDevices = false
+    internal fun unregisterDeviceCallbacks() {
+        if (!areDeviceCallbacksRegistered) return
+        areDeviceCallbacksRegistered = false
 
         if (buildVersion >= AUDIO_MANAGER_API_LEVEL) {
             audioDeviceCallback?.let { audioManager.unregisterAudioDeviceCallback(it) }
             audioDeviceCallback = null
         } else {
-            // One call removes every filter registered for this receiver.
             receiver?.let {
                 try {
                     context.unregisterReceiver(it)
@@ -441,15 +441,5 @@ class DefaultDeviceController @VisibleForTesting internal constructor(
                 notifyAudioDeviceChange()
             }
         }
-    }
-
-    /**
-     * Registers the AudioDeviceCallback with the AudioManager.
-     * Requires API level 23+.
-     */
-    @SuppressLint("NewApi")
-    private fun registerAudioDeviceCallback() {
-        audioDeviceCallback = createAudioDeviceCallback()
-        audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
     }
 }

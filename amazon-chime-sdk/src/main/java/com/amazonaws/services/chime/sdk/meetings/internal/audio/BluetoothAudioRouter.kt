@@ -57,8 +57,7 @@ internal interface BluetoothAudioRouter {
 
     /**
      * Cancels any pending operation and unregisters the system listener registered by
-     * [startMonitoring], so the system no longer holds a reference to this router.
-     * Calling it while not monitoring has no effect.
+     * [startMonitoring]. Calling it while not monitoring has no effect.
      */
     fun stopMonitoring()
 }

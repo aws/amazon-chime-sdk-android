@@ -61,8 +61,7 @@ class DefaultAudioVideoFacade(
 
     override fun start(audioVideoConfiguration: AudioVideoConfiguration) {
         appStateMonitor.start()
-        // Registers the device listeners again if this session was stopped before.
-        (deviceController as? DefaultDeviceController)?.startMonitoringDevices()
+        (deviceController as? DefaultDeviceController)?.registerDeviceCallbacks()
         checkAudioPermissions(audioVideoConfiguration.audioDeviceCapabilities)
         audioVideoController.start(audioVideoConfiguration)
     }
@@ -86,8 +85,7 @@ class DefaultAudioVideoFacade(
     override fun stop() {
         appStateMonitor.stop()
         audioVideoController.stop()
-        // Unregisters the device listeners so the system no longer holds this session.
-        (deviceController as? DefaultDeviceController)?.stopMonitoringDevices()
+        (deviceController as? DefaultDeviceController)?.unregisterDeviceCallbacks()
     }
 
     override fun startLocalVideo() {

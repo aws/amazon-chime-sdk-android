@@ -303,57 +303,57 @@ class DefaultDeviceControllerTest {
     }
 
     @Test
-    fun `stopMonitoringDevices should unregister device callback and stop Bluetooth router when build version is high`() {
+    fun `unregisterDeviceCallbacks should unregister device callback and stop Bluetooth router when build version is high`() {
         setupForNewAPILevel()
         val callbackSlot = slot<AudioDeviceCallback>()
         verify { audioManager.registerAudioDeviceCallback(capture(callbackSlot), null) }
 
-        deviceController.stopMonitoringDevices()
+        deviceController.unregisterDeviceCallbacks()
 
         verify(exactly = 1) { audioManager.unregisterAudioDeviceCallback(callbackSlot.captured) }
         verify(exactly = 1) { mockBluetoothAudioRouter.stopMonitoring() }
     }
 
     @Test
-    fun `stopMonitoringDevices should unregister receiver when build version is low`() {
+    fun `unregisterDeviceCallbacks should unregister receiver when build version is low`() {
         setupForOldAPILevel()
         val registeredReceivers = mutableListOf<BroadcastReceiver>()
         verify(exactly = 3) { context.registerReceiver(capture(registeredReceivers), any()) }
         val receiver = registeredReceivers.distinct().single()
 
-        deviceController.stopMonitoringDevices()
+        deviceController.unregisterDeviceCallbacks()
 
         verify(exactly = 1) { context.unregisterReceiver(receiver) }
         verify(exactly = 1) { mockBluetoothAudioRouter.stopMonitoring() }
     }
 
     @Test
-    fun `stopMonitoringDevices should do nothing when called twice`() {
+    fun `unregisterDeviceCallbacks should do nothing when called twice`() {
         setupForNewAPILevel()
 
-        deviceController.stopMonitoringDevices()
-        deviceController.stopMonitoringDevices()
+        deviceController.unregisterDeviceCallbacks()
+        deviceController.unregisterDeviceCallbacks()
 
         verify(exactly = 1) { audioManager.unregisterAudioDeviceCallback(any()) }
         verify(exactly = 1) { mockBluetoothAudioRouter.stopMonitoring() }
     }
 
     @Test
-    fun `startMonitoringDevices should do nothing while already monitoring`() {
+    fun `registerDeviceCallbacks should do nothing while already registered`() {
         setupForNewAPILevel()
 
-        deviceController.startMonitoringDevices()
+        deviceController.registerDeviceCallbacks()
 
         verify(exactly = 1) { audioManager.registerAudioDeviceCallback(any(), null) }
         verify(exactly = 1) { mockBluetoothAudioRouter.startMonitoring() }
     }
 
     @Test
-    fun `startMonitoringDevices should register again after stopMonitoringDevices`() {
+    fun `registerDeviceCallbacks should register again after unregisterDeviceCallbacks`() {
         setupForNewAPILevel()
 
-        deviceController.stopMonitoringDevices()
-        deviceController.startMonitoringDevices()
+        deviceController.unregisterDeviceCallbacks()
+        deviceController.registerDeviceCallbacks()
 
         verify(exactly = 2) { audioManager.registerAudioDeviceCallback(any(), null) }
         verify(exactly = 2) { mockBluetoothAudioRouter.startMonitoring() }

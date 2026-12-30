@@ -48,25 +48,16 @@ import kotlinx.coroutines.runBlocking
  * [DefaultCameraCaptureSource] will configure a reasonably standard capture stream which will
  * use the [Surface] provided by the capture source provided by a [SurfaceTextureCaptureSourceFactory]
  */
-class DefaultCameraCaptureSource internal constructor(
+class DefaultCameraCaptureSource @JvmOverloads constructor(
     private val context: Context,
     private val logger: Logger,
     private val surfaceTextureCaptureSourceFactory: SurfaceTextureCaptureSourceFactory,
     private val eventAnalyticsController: EventAnalyticsController?,
-    private val cameraManager: CameraManager,
-    initialDevice: MediaDevice?
+    private val cameraManager: CameraManager = context.getSystemService(
+        Context.CAMERA_SERVICE
+    ) as CameraManager,
+    initialDevice: MediaDevice? = null
 ) : CameraCaptureSource, VideoSink {
-    @JvmOverloads
-    constructor(
-        context: Context,
-        logger: Logger,
-        surfaceTextureCaptureSourceFactory: SurfaceTextureCaptureSourceFactory,
-        eventAnalyticsController: EventAnalyticsController?,
-        cameraManager: CameraManager = context.getSystemService(
-            Context.CAMERA_SERVICE
-        ) as CameraManager
-    ) : this(context, logger, surfaceTextureCaptureSourceFactory, eventAnalyticsController, cameraManager, null)
-
     private val handler: Handler
 
     // Camera2 system library related state

@@ -222,24 +222,24 @@ class DefaultAudioVideoFacadeTest {
     }
 
     @Test
-    fun `stop should stop device monitoring when using DefaultDeviceController`() {
+    fun `stop should unregister device callbacks when using DefaultDeviceController`() {
         val defaultDeviceController = mockk<DefaultDeviceController>(relaxed = true)
         val facade = createFacade(defaultDeviceController)
 
         facade.stop()
 
         verify { audioVideoController.stop() }
-        verify(exactly = 1) { defaultDeviceController.stopMonitoringDevices() }
+        verify(exactly = 1) { defaultDeviceController.unregisterDeviceCallbacks() }
     }
 
     @Test
-    fun `start should start device monitoring when using DefaultDeviceController`() {
+    fun `start should register device callbacks when using DefaultDeviceController`() {
         val defaultDeviceController = mockk<DefaultDeviceController>(relaxed = true)
         val facade = createFacade(defaultDeviceController)
 
         facade.start(AudioVideoConfiguration(audioDeviceCapabilities = AudioDeviceCapabilities.None))
 
-        verify(exactly = 1) { defaultDeviceController.startMonitoringDevices() }
+        verify(exactly = 1) { defaultDeviceController.registerDeviceCallbacks() }
     }
 
     @Test
