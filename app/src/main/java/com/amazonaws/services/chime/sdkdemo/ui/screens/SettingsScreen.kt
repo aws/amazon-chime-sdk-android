@@ -42,6 +42,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -81,6 +83,7 @@ import com.amazonaws.services.chime.sdkdemo.config.Option
 import com.amazonaws.services.chime.sdkdemo.config.OptionType
 import com.amazonaws.services.chime.sdkdemo.config.Strings
 import com.amazonaws.services.chime.sdkdemo.devices.BackgroundImages
+import com.amazonaws.services.chime.sdkdemo.session.JoinInfoOverride
 import com.amazonaws.services.chime.sdkdemo.ui.components.ButtonKind
 import com.amazonaws.services.chime.sdkdemo.ui.components.CameraPreview
 import com.amazonaws.services.chime.sdkdemo.ui.components.ComposableBoxContent
@@ -140,13 +143,12 @@ fun SettingsScreen(vm: DemoViewModel, inMeeting: Boolean, copy: (String) -> Unit
                 HorizontalDivider(Modifier.padding(top = 8.dp), color = colors.border)
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp)) {
                     val shown = if (filter.isBlank()) OPTIONS.filter { it.group == tab && visible(it) } else OPTIONS.filter { visible(it) }
-                    if (filter.isBlank() && tab == Group.Video) VideoSection(vm)
+                    if (filter.isBlank() && tab == Group.Audio) AudioSection(vm, inMeeting)
+                    if (filter.isBlank() && tab == Group.Video) VideoSection(vm, inMeeting)
                     var lastHeading: String? = null
                     shown.forEach { option ->
                         val heading = if (filter.isBlank()) option.section else listOfNotNull(option.group.label, option.section).joinToString(" · ")
-                        if (heading != lastHeading && heading != null) {
-                            Text(heading.uppercase(), color = colors.textMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp).semantics { heading() })
-                        }
+                        if (heading != lastHeading && heading != null) SectionHeading(heading)
                         lastHeading = heading
                         OptionRow(vm, option, inMeeting)
                     }
@@ -200,13 +202,42 @@ private fun FullScreenDialogWindow(dark: Boolean) {
 }
 
 @Composable
-private fun VideoSection(vm: DemoViewModel) {
+private fun SectionHeading(text: String) {
+    Text(text.uppercase(), color = Demo.colors.textMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp).semantics { heading() })
+}
+
+/** The device page's Microphone, input level and Speaker, when there is a meeting to take the devices from. */
+@Composable
+private fun AudioSection(vm: DemoViewModel, inMeeting: Boolean) {
+    val controller = vm.controller ?: return
+    SectionHeading(Strings.devicesSection)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        DevicePickers(vm, controller, listOf(DeviceRow.Microphone, DeviceRow.Speaker), inMeeting, vm.hasMicPermission(), vm.openAppSettings, inlineLevel = true)
+    }
+}
+
+@Composable
+private fun VideoSection(vm: DemoViewModel, inMeeting: Boolean) {
     val colors = Demo.colors
     val config = vm.config
-    val camera = vm.controller?.camera
+    val controller = vm.controller
+    val camera = controller?.camera
+    if (controller != null) {
+        DisposableEffect(controller) {
+            controller.setSettingsPreviewOpen(true)
+            onDispose { controller.setSettingsPreviewOpen(false) }
+        }
+    }
+    if (controller != null && !controller.videoDisabled) SectionHeading(Strings.camera)
     if (camera != null && camera.isOn) {
         Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(Radius.m).background(colors.tileBg).size(width = 260.dp, height = 195.dp)) {
             CameraPreview(camera, vm.eglCoreFactory, camera.isFrontFacing && config.bool("mirrorSelfView"), Modifier.fillMaxSize())
+        }
+    }
+    if (controller != null && !controller.videoDisabled) {
+        val rows = if (config.bool("developerMode")) listOf(DeviceRow.Camera, DeviceRow.Resolution) else listOf(DeviceRow.Camera)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            DevicePickers(vm, controller, rows, inMeeting, vm.hasMicPermission(), vm.openAppSettings)
         }
     }
     Text(Strings.backgroundColors.uppercase(), color = colors.textMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp).semantics { heading() })
@@ -311,7 +342,15 @@ private fun OptionRow(vm: DemoViewModel, option: Option, inMeeting: Boolean) {
             Spacer(Modifier.size(6.dp))
             when (type) {
                 is OptionType.Select -> Segmented(type.choices, config.string(option.key), { set(it) })
-                is OptionType.Text -> DemoTextField(config.string(option.key), { set(it) }, placeholder = type.placeholder, autoCorrect = false)
+                is OptionType.Text -> if (type.multiline) {
+                    DemoTextField(
+                        config.string(option.key), { set(it) }, placeholder = type.placeholder, tag = "setting-${option.key}", imeAction = ImeAction.Default,
+                        singleLine = false, autoCorrect = false, lines = 7, monospace = true
+                    )
+                    if (option.key == "joinInfoOverride") JoinInfoOverrideStatus(config.string(option.key))
+                } else {
+                    DemoTextField(config.string(option.key), { set(it) }, placeholder = type.placeholder, autoCorrect = false)
+                }
                 is OptionType.Number -> DemoTextField(
                     config.int(option.key)?.toString() ?: "", { raw -> set(raw.toIntOrNull()?.coerceIn(type.min, type.max)) },
                     placeholder = type.placeholder, keyboardType = KeyboardType.Number
@@ -326,6 +365,19 @@ private fun OptionRow(vm: DemoViewModel, option: Option, inMeeting: Boolean) {
             MenuList(listOf(MenuEntry.header(option.label)) + type.choices.map { (value, label) -> MenuEntry(label, checked = value == config.string(option.key), choice = true) { set(value) } }, onDismiss = { choosing = false })
         }
     }
+}
+
+/** Which meeting Continue joins with the override, or why the text cannot be used. */
+@Composable
+private fun JoinInfoOverrideStatus(text: String) {
+    val result = remember(text) { JoinInfoOverride.parse(text) } ?: return
+    val colors = Demo.colors
+    val info = result.getOrNull()
+    Text(
+        if (info != null) Strings.joinInfoOverrideReady(JoinInfoOverride.title(info), JoinInfoOverride.name(info)) else result.exceptionOrNull()?.message ?: "",
+        color = if (info != null) colors.textMuted else colors.danger, fontSize = 12.sp,
+        modifier = Modifier.padding(top = 6.dp).testTag("settingJoinInfoOverrideStatus")
+    )
 }
 
 @Composable

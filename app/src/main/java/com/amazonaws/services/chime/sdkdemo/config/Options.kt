@@ -23,7 +23,7 @@ enum class Group(val label: String) {
 sealed class OptionType {
     object Bool : OptionType()
     data class Select(val choices: List<Pair<String, String>>, val segmented: Boolean = false) : OptionType()
-    data class Text(val placeholder: String = "", val pattern: Regex? = null) : OptionType()
+    data class Text(val placeholder: String = "", val pattern: Regex? = null, val multiline: Boolean = false) : OptionType()
     data class Number(val min: Int, val max: Int, val placeholder: String = "") : OptionType()
 }
 
@@ -73,12 +73,17 @@ val OPTIONS: List<Option> = listOf(
     Option("theme", "theme", "Appearance", OptionType.Select(listOf("auto" to "Match system", "dark" to "Dark", "light" to "Light")), "auto", group = Group.General, persist = true),
     Option("logLevel", "log-level", "SDK log level", OptionType.Select(listOf("debug" to "Debug", "info" to "Info", "warn" to "Warning", "error" to "Error", "off" to "Off")), "debug", Audience.Developer, Group.General, Applies.Join),
     Option("serverUrl", "server-url", "Server URL", OptionType.Text("https://…/Prod/"), "", Audience.Developer, Group.General, Applies.Join, persist = true, linkable = false, help = "The demo server that creates meetings. Empty uses the one built into the app."),
+    Option(
+        "joinInfoOverride", "join-info-override", "Override join info", OptionType.Text(multiline = true), "", Audience.Developer, Group.General, Applies.Join, linkable = false,
+        help = "Join a meeting created outside the demo server: paste {\"JoinInfo\": {\"Meeting\": <GetMeeting response>, \"Attendee\": <CreateAttendee response>}}. Continue then skips the demo server. Clear it to join normally."
+    ),
     Option("joinMuted", "join-muted", "Join muted", OptionType.Bool, false, applies = Applies.Join, persist = true),
     Option("cameraOnAtJoin", "camera-on", "Join with camera on", OptionType.Bool, true, applies = Applies.Join, persist = true),
     Option("mirrorSelfView", "mirror", "Mirror my video", OptionType.Bool, true, persist = true),
     Option("noiseSuppression", "voice-focus", "Noise suppression (Amazon Voice Focus)", OptionType.Bool, false, group = Group.Audio, persist = true),
     Option("echoReduction", "echo-reduction", "Echo reduction", OptionType.Bool, false, group = Group.Audio, applies = Applies.Create),
     Option("audioMode", "audio-mode", "Audio mode", OptionType.Select(listOf("stereo48k" to "Stereo 48 kHz", "mono48k" to "Mono 48 kHz", "mono16k" to "Mono 16 kHz")), "stereo48k", Audience.Developer, Group.Audio, Applies.Join),
+    Option("audioDevices", "audio-devices", "Audio devices", OptionType.Select(listOf("inputAndOutput" to "Input and output", "outputOnly" to "Output only", "none" to "None")), "inputAndOutput", Audience.Developer, Group.Audio, Applies.Join),
     Option("disableAudioRedundancy", "disable-audio-redundancy", "Disable audio redundancy (RED)", OptionType.Bool, false, Audience.Developer, Group.Audio, Applies.Join),
     Option("reconnectTimeoutMs", "reconnect-timeout-ms", "Reconnect timeout (ms)", OptionType.Number(0, 600000, "180000"), null, Audience.Developer, Group.Audio, Applies.Join),
     Option("videoOnlyStage", "video-only", "Show only people with video", OptionType.Bool, false, group = Group.Video, persist = true, help = "Leave the name tiles of people with their camera off out of the stage.", section = "Options"),
@@ -86,6 +91,7 @@ val OPTIONS: List<Option> = listOf(
     Option("backgroundBlurStrength", "background-blur", "Blur strength", OptionType.Select(listOf("low" to "Light", "medium" to "Medium", "high" to "Strong"), segmented = true), "medium", group = Group.Video, persist = true, section = "Background", showIf = { it.string("backgroundEffect") == "blur" }),
     Option("backgroundColor", "background-color", "Background color", OptionType.Text(pattern = Regex("^#[0-9a-f]{6}$")), "#1d4ed8", persist = true),
     Option("backgroundImage", "background-image", "Background image", OptionType.Text(pattern = Regex("^image-[0-9]+$")), "", persist = true, linkable = false),
+    Option("optimizeForVideoClip", "optimize-for-video-clip", "Optimize for video clip", OptionType.Bool, false, linkable = false),
     Option("maxContentShare", "max-content-share", "Allow the maximum number of simultaneous content shares", OptionType.Bool, false, Audience.Developer, Group.Video, section = "Content share"),
     Option("captionsSize", "captions-size", "Caption size", OptionType.Select(listOf("small" to "Small", "medium" to "Medium", "large" to "Large"), segmented = true), "medium", group = Group.Captions, persist = true),
     Option(

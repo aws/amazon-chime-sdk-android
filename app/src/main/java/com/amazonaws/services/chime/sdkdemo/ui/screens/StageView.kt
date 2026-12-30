@@ -223,7 +223,7 @@ fun Tile(
     val isLocal = item is StageItem.Video && item.tile.isLocal || item.attendeeId == c.selfAttendeeId
     val name = when {
         isContent -> (c.participants[item.attendeeId.substringBefore("#")]?.name ?: participant?.name ?: "") + Strings.contentSuffix
-        isLocal -> config.name + Strings.youSuffix
+        isLocal -> c.selfName + Strings.youSuffix
         else -> participant?.name ?: ""
     }
     val speaking = !isContent && (if (isLocal) c.participants[c.selfAttendeeId]?.speaking else participant?.speaking) == true
@@ -252,7 +252,7 @@ fun Tile(
             is StageItem.Avatar -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 BoxWithConstraints {
                     val size = if (featured) (maxWidth * 0.3f).coerceIn(96.dp, 200.dp) else (maxWidth * 0.28f).coerceIn(40.dp, 112.dp)
-                    Avatar(item.attendeeId, participant?.name ?: config.name, size, speaking, fontSize = (size.value * 0.36f).toInt())
+                    Avatar(item.attendeeId, participant?.name ?: c.selfName, size, speaking, fontSize = (size.value * 0.36f).toInt())
                 }
             }
         }

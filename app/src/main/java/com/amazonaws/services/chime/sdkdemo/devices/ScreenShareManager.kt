@@ -11,6 +11,7 @@ import android.content.ServiceConnection
 import android.media.projection.MediaProjection
 import android.os.Build
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.contentshare.ContentShareSource
+import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoContentHint
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoSource
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.capture.CaptureSourceObserver
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.capture.DefaultScreenCaptureSource
@@ -23,9 +24,16 @@ import com.amazonaws.services.chime.sdkdemo.service.ScreenCaptureService
  */
 class ScreenShareManager(
     private val screenCaptureSource: DefaultScreenCaptureSource,
-    private val context: Context
+    private val context: Context,
+    hint: VideoContentHint = screenCaptureSource.contentHint
 ) : ContentShareSource() {
-    override var videoSource: VideoSource? = screenCaptureSource
+    override var videoSource: VideoSource? = if (hint == screenCaptureSource.contentHint) {
+        screenCaptureSource
+    } else {
+        object : VideoSource by screenCaptureSource {
+            override val contentHint = hint
+        }
+    }
 
     var screenCaptureConnectionService: ServiceConnection? = null
 

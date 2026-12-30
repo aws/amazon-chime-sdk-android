@@ -68,6 +68,7 @@ import com.amazonaws.services.chime.sdkdemo.config.Group
 import com.amazonaws.services.chime.sdkdemo.config.REGIONS
 import com.amazonaws.services.chime.sdkdemo.config.Strings
 import com.amazonaws.services.chime.sdkdemo.config.regionName
+import com.amazonaws.services.chime.sdkdemo.session.JoinInfoOverride
 import com.amazonaws.services.chime.sdkdemo.session.LeftReason
 import com.amazonaws.services.chime.sdkdemo.ui.components.ButtonKind
 import com.amazonaws.services.chime.sdkdemo.ui.components.Card
@@ -115,7 +116,8 @@ fun JoinScreen(vm: DemoViewModel) {
     var regionPicker by remember { mutableStateOf(false) }
     val lookup = vm.lookup
     val exists = lookup?.exists == true
-    val isNew = config.meeting.isNotBlank() && lookup != null && !exists
+    val overridden = vm.joinInfoOverride != null
+    val isNew = config.meeting.isNotBlank() && lookup != null && !exists && !overridden
     // Out of touch mode the window focuses the first field on launch, which opens the keyboard; there only a tap or a
     // key press may focus a field. Touch mode and TalkBack are never gated.
     val view = LocalView.current
@@ -154,13 +156,16 @@ fun JoinScreen(vm: DemoViewModel) {
                             imeAction = ImeAction.Go, onDone = { vm.continueFromJoin() }, autoCorrect = false, capitalization = KeyboardCapitalization.Words
                         )
                     }
+                    if (overridden) {
+                        StatusSlot { StatusBox(Strings.joinInfoOverrideActive, colors.warning) }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         DemoButton(
                             if (isNew) Strings.startMeeting else Strings.continueLabel,
                             onClick = { vm.continueFromJoin() },
                             modifier = Modifier.weight(1f).height(48.dp),
                             kind = ButtonKind.Primary,
-                            enabled = !vm.joining && config.meeting.isNotBlank() && config.name.isNotBlank(),
+                            enabled = !vm.joining && (overridden || config.meeting.isNotBlank() && config.name.isNotBlank()),
                             tag = "buttonContinue"
                         )
                         Spacer(Modifier.size(8.dp))
@@ -306,7 +311,9 @@ fun FailedScreen(vm: DemoViewModel, joinStage: Boolean, message: String) {
         Card {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 CardTitle(if (joinStage) Strings.unableToJoin else Strings.couldNotJoin)
-                Text(Strings.meetingLabel(vm.config.meeting), color = Demo.colors.textMuted)
+                val override = vm.joinInfoOverride
+                val meeting = if (override == null) vm.config.meeting else override.getOrNull()?.let(JoinInfoOverride::title) ?: ""
+                if (meeting.isNotBlank()) Text(Strings.meetingLabel(meeting), color = Demo.colors.textMuted)
                 if (joinStage) Text(Strings.unableToJoinBody, color = Demo.colors.text)
                 Text(if (joinStage) Strings.errorLabel(message) else message, color = Demo.colors.danger, fontSize = 12.sp)
                 DemoButton(Strings.backToJoin, { vm.backToJoin() }, Modifier.fillMaxWidth(), kind = ButtonKind.Primary)

@@ -11,7 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 
-/** Meeting controls in the call notification and the picture-in-picture window, received by DemoActivity. */
+/** Meeting controls in the call notification and the picture-in-picture window, received by DemoViewModel. */
 object MeetingActions {
     const val MUTE = "com.amazonaws.services.chime.sdkdemo.action.MUTE"
     const val UNMUTE = "com.amazonaws.services.chime.sdkdemo.action.UNMUTE"
