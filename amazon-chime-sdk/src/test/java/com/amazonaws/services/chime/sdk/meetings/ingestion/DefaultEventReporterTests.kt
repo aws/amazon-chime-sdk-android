@@ -13,6 +13,7 @@ import io.mockk.every
 import io.mockk.impl.annotations.MockK
 import io.mockk.verify
 import java.util.Timer
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
 
@@ -91,5 +92,42 @@ class DefaultEventReporterTests {
             it.eventAttributes[metadataAttributeKey1] == metadataAttributeValue1 &&
                     it.eventAttributes[metadataAttributeKey2] == metadataAttributeValue2 }
         ) }
+    }
+
+    @Test
+    fun `stop should end the timer thread after flushing reported events`() {
+        val timerName = "DefaultEventReporterStopTest"
+        val defaultEventReporter = DefaultEventReporter(
+            ingestionConfiguration,
+            eventBuffer,
+            logger,
+            Timer(timerName, false)
+        )
+        val timerThread = Thread.getAllStackTraces().keys.single { it.name == timerName }
+
+        defaultEventReporter.stop()
+        timerThread.join(1000)
+
+        verify(atLeast = 1) { eventBuffer.process() }
+        assertFalse(timerThread.isAlive)
+    }
+
+    @Test
+    fun `start after stop should resume processing`() {
+        val timerName = "DefaultEventReporterRestartTest"
+        val defaultEventReporter = DefaultEventReporter(
+            ingestionConfiguration,
+            eventBuffer,
+            logger,
+            Timer(timerName, false)
+        )
+        val timerThread = Thread.getAllStackTraces().keys.single { it.name == timerName }
+        defaultEventReporter.stop()
+        timerThread.join(1000)
+
+        defaultEventReporter.start()
+
+        verify(atLeast = 2, timeout = 1000) { eventBuffer.process() }
+        defaultEventReporter.stop()
     }
 }

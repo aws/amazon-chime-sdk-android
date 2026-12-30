@@ -8,6 +8,7 @@
 
 ### Fixed
 * Fixed the `ScheduleActivityTimer` thread that each `DefaultMeetingSession` left running. `DefaultActiveSpeakerDetector` now creates its activity timer when the first active speaker observer is added, instead of also creating one that was never used when the detector is created.
+* Fixed the `DefaultEventReporter` timer thread that each `DefaultMeetingSession` left running after its meeting ended. The reporter now stops after it flushes the events reported up to `meetingEnded`, `meetingFailed` or `meetingStartFailed`, and starts again with `meetingStartRequested` when the session is started again.
 
 ## [0.25.5] - 2026-08-25
 

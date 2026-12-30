@@ -26,6 +26,7 @@ import io.mockk.slot
 import io.mockk.spyk
 import io.mockk.unmockkObject
 import io.mockk.verify
+import io.mockk.verifyOrder
 import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -148,6 +149,39 @@ class DefaultEventAnalyticsControllerTest {
         every { eventReporter.report(any()) }
 
         verify(exactly = 1) { eventReporter.report(any()) }
+    }
+
+    @Test
+    fun `publishEvent should start EventReporter before reporting meetingStartRequested`() {
+        testEventAnalyticsController.publishEvent(EventName.meetingStartRequested)
+
+        verifyOrder {
+            eventReporter.start()
+            eventReporter.report(any())
+        }
+        verify(exactly = 0) { eventReporter.stop() }
+    }
+
+    @Test
+    fun `publishEvent should stop EventReporter after reporting an event that ends the meeting`() {
+        listOf(EventName.meetingStartFailed, EventName.meetingEnded, EventName.meetingFailed).forEach { name ->
+            testEventAnalyticsController.publishEvent(name)
+
+            verifyOrder {
+                eventReporter.report(match { it.name == name.name })
+                eventReporter.stop()
+            }
+        }
+        verify(exactly = 3) { eventReporter.stop() }
+        verify(exactly = 0) { eventReporter.start() }
+    }
+
+    @Test
+    fun `publishEvent should not stop EventReporter for events during the meeting`() {
+        testEventAnalyticsController.publishEvent(EventName.meetingStartSucceeded)
+        testEventAnalyticsController.publishEvent(EventName.meetingReconnected)
+
+        verify(exactly = 0) { eventReporter.stop() }
     }
 
     @Test
