@@ -61,7 +61,14 @@ class DefaultEventAnalyticsController(
         eventAttributes[EventAttributeName.batteryState] = appStateMonitor.getBatteryState().description
         eventAttributes[EventAttributeName.lowPowerModeEnabled] = appStateMonitor.isBatterySaverOn().toString()
 
+        if (name == EventName.meetingStartRequested) {
+            eventReporter?.start()
+        }
         eventReporter?.report(SDKEvent(name, eventAttributes))
+        when (name) {
+            EventName.meetingStartFailed, EventName.meetingEnded, EventName.meetingFailed -> eventReporter?.stop()
+            else -> Unit
+        }
 
         if (notifyObservers) {
             ObserverUtils.notifyObserverOnMainThread(eventAnalyticsObservers) {

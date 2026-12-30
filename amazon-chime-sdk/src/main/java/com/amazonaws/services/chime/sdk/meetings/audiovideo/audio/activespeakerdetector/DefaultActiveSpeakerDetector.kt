@@ -34,7 +34,7 @@ class DefaultActiveSpeakerDetector(
     private var activeSpeakerObservers = mutableSetOf<ActiveSpeakerObserver>()
     private var observerToPolicy = mutableMapOf<ActiveSpeakerObserver, ActiveSpeakerPolicy>()
     private var observerToScoresTimer = mutableMapOf<ActiveSpeakerObserver, Timer>()
-    private var activityTimer = Timer("ScheduleActivityTimer", false)
+    private var activityTimer: Timer? = null
     private val ACTIVITY_WAIT_INTERVAL_MS: Long = 1000
     private val ACTIVITY_UPDATE_INTERVAL_MS: Long = 200
     private val TAG = "ActiveSpeakerDetector"
@@ -67,7 +67,7 @@ class DefaultActiveSpeakerDetector(
 
     private fun startActivityTimer() {
         activityTimer = Timer("ScheduleActivityTimer", false)
-        activityTimer.scheduleAtFixedRate(
+        activityTimer?.scheduleAtFixedRate(
             object : TimerTask() {
                 override fun run() {
                     observerToPolicy.values.iterator().forEach { policy ->
@@ -108,7 +108,8 @@ class DefaultActiveSpeakerDetector(
 
     private fun stopActivityTimer() {
         if (activeSpeakerObservers.isEmpty()) {
-            activityTimer.cancel()
+            activityTimer?.cancel()
+            activityTimer = null
         }
     }
 

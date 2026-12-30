@@ -90,7 +90,7 @@ class DefaultMeetingSession @JvmOverloads constructor(
             )
 
         val audioClient =
-            AudioClientFactory.getAudioClient(context, audioClientObserver)
+            AudioClientFactory.getAudioClient(context)
 
         audioClientObserver.audioClient = audioClient
 

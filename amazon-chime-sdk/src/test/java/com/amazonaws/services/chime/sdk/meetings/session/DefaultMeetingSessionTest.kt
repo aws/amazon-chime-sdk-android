@@ -78,7 +78,7 @@ class DefaultMeetingSessionTest {
         every { context.getSystemService(Context.AUDIO_SERVICE) } returns audioManager
         every { context.getSystemService(Context.CAMERA_SERVICE) } returns cameraManager
         mockkObject(AudioClientFactory.Companion)
-        every { AudioClientFactory.getAudioClient(any(), any()) } returns mockAudioClient
+        every { AudioClientFactory.getAudioClient(any()) } returns mockAudioClient
         every { logger.info(any(), any()) } just runs
         every { configuration.createContentShareMeetingSessionConfiguration() } returns contentConfiguration
         every { eventReporterFactory.createEventReporter() } returns null

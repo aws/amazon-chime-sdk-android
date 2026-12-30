@@ -62,6 +62,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runBlockingTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
 
@@ -1123,6 +1124,26 @@ class DefaultAudioClientObserverTest {
         }
 
         verify(exactly = 0) { mockAudioVideoObserver.onAudioSessionStopped(any()) }
+    }
+
+    @Test
+    fun `onAudioClientStateChange should stop directing AudioClient callbacks to the observer when the session fails`() {
+        SharedAudioClientListener.setActiveObserver(audioClientObserver)
+
+        runBlockingTest {
+            audioClientObserver.onAudioClientStateChange(
+                AudioClient.AUDIO_CLIENT_STATE_CONNECTING,
+                AudioClient.AUDIO_CLIENT_OK
+            )
+
+            audioClientObserver.onAudioClientStateChange(
+                AudioClient.AUDIO_CLIENT_STATE_FAILED_TO_CONNECT,
+                AudioClient.AUDIO_CLIENT_ERR_CALL_AT_CAPACITY
+            )
+        }
+
+        verify(exactly = 1, timeout = TestConstant.globalScopeTimeoutMs) { mockAudioVideoObserver.onAudioSessionStopped(any()) }
+        assertFalse(SharedAudioClientListener.isActiveObserver(audioClientObserver))
     }
 
     @Test

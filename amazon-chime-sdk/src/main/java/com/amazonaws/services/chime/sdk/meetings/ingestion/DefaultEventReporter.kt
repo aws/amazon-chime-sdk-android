@@ -16,11 +16,14 @@ class DefaultEventReporter constructor(
     private val logger: Logger,
     // isDaemon is false to kill when app gets killed.
     // This is to make sure timer doesn't continuously run after app is killed.
-    private val timer: Timer = Timer("DefaultEventReporter", false)
+    private var timer: Timer = Timer("DefaultEventReporter", false)
 ) : EventReporter {
     private val TAG = "DefaultEventReporter"
 
     private var isStarted = false
+    private var isTimerScheduled = false
+    private var isTimerCancelled = false
+
     init {
         start()
     }
@@ -31,34 +34,49 @@ class DefaultEventReporter constructor(
         eventBuffer.add(updatedEvent)
     }
 
+    @Synchronized
     override fun start() {
         if (isStarted || ingestionConfiguration.disabled) {
             return
         }
 
         isStarted = true
+        if (isTimerScheduled) {
+            return
+        }
 
         try {
+            if (isTimerCancelled) {
+                timer = Timer("DefaultEventReporter", false)
+                isTimerCancelled = false
+            }
             timer.scheduleAtFixedRate(
                 object : TimerTask() {
-                    override fun run() = eventBuffer.process()
+                    override fun run() = processAndCancelTimerIfStopped()
                 },
                 ingestionConfiguration.flushIntervalMs,
                 ingestionConfiguration.flushIntervalMs
             )
+            isTimerScheduled = true
         } catch (error: Error) {
             logger.error(TAG, "Failed to start timer for event buffer to process")
             isStarted = false
         }
     }
 
+    @Synchronized
     override fun stop() {
-        if (!isStarted) {
-            return
-        }
-
-        timer.cancel()
-
         isStarted = false
+    }
+
+    private fun processAndCancelTimerIfStopped() {
+        eventBuffer.process()
+        synchronized(this) {
+            if (!isStarted) {
+                timer.cancel()
+                isTimerScheduled = false
+                isTimerCancelled = true
+            }
+        }
     }
 }
