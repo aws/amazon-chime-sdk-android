@@ -48,15 +48,25 @@ import kotlinx.coroutines.runBlocking
  * [DefaultCameraCaptureSource] will configure a reasonably standard capture stream which will
  * use the [Surface] provided by the capture source provided by a [SurfaceTextureCaptureSourceFactory]
  */
-class DefaultCameraCaptureSource @JvmOverloads constructor(
+class DefaultCameraCaptureSource internal constructor(
     private val context: Context,
     private val logger: Logger,
     private val surfaceTextureCaptureSourceFactory: SurfaceTextureCaptureSourceFactory,
     private val eventAnalyticsController: EventAnalyticsController?,
-    private val cameraManager: CameraManager = context.getSystemService(
-        Context.CAMERA_SERVICE
-    ) as CameraManager
+    private val cameraManager: CameraManager,
+    initialDevice: MediaDevice?
 ) : CameraCaptureSource, VideoSink {
+    @JvmOverloads
+    constructor(
+        context: Context,
+        logger: Logger,
+        surfaceTextureCaptureSourceFactory: SurfaceTextureCaptureSourceFactory,
+        eventAnalyticsController: EventAnalyticsController?,
+        cameraManager: CameraManager = context.getSystemService(
+            Context.CAMERA_SERVICE
+        ) as CameraManager
+    ) : this(context, logger, surfaceTextureCaptureSourceFactory, eventAnalyticsController, cameraManager, null)
+
     private val handler: Handler
 
     // Camera2 system library related state
@@ -130,7 +140,7 @@ class DefaultCameraCaptureSource @JvmOverloads constructor(
         handler = Handler(thread.looper)
 
         // Initializing the device in the init block rather than at declaration to allow it to emit the corresponding meeting event.
-        device = MediaDevice.listVideoDevices(cameraManager)
+        device = initialDevice ?: MediaDevice.listVideoDevices(cameraManager)
             .firstOrNull { it.type == MediaDeviceType.VIDEO_FRONT_CAMERA } ?: MediaDevice.listVideoDevices(cameraManager)
             .firstOrNull { it.type == MediaDeviceType.VIDEO_BACK_CAMERA }
     }

@@ -234,27 +234,12 @@ class DefaultAudioVideoFacadeTest {
 
     @Test
     fun `start should start device monitoring when using DefaultDeviceController`() {
-        mockkStatic(ContextCompat::class)
         val defaultDeviceController = mockk<DefaultDeviceController>(relaxed = true)
         val facade = createFacade(defaultDeviceController)
 
         facade.start(AudioVideoConfiguration(audioDeviceCapabilities = AudioDeviceCapabilities.None))
 
         verify(exactly = 1) { defaultDeviceController.startMonitoringDevices() }
-    }
-
-    private fun createFacade(deviceController: DeviceController): DefaultAudioVideoFacade {
-        return DefaultAudioVideoFacade(
-            context,
-            audioVideoController,
-            realtimeController,
-            deviceController,
-            videoTileController,
-            activeSpeakerDetector,
-            contentShareController,
-            eventAnalyticsController,
-            mockAppStateMonitor
-        )
     }
 
     @Test
@@ -442,5 +427,19 @@ class DefaultAudioVideoFacadeTest {
         audioVideoFacade.removeContentShareObserver(mockContentShareObserver)
 
         verify { contentShareController.removeContentShareObserver(mockContentShareObserver) }
+    }
+
+    private fun createFacade(deviceController: DeviceController): DefaultAudioVideoFacade {
+        return DefaultAudioVideoFacade(
+            context,
+            audioVideoController,
+            realtimeController,
+            deviceController,
+            videoTileController,
+            activeSpeakerDetector,
+            contentShareController,
+            eventAnalyticsController,
+            mockAppStateMonitor
+        )
     }
 }

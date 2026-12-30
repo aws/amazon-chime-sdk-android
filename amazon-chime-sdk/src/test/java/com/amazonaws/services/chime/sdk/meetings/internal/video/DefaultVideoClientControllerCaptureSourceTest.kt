@@ -6,18 +6,23 @@
 package com.amazonaws.services.chime.sdk.meetings.internal.video
 
 import android.content.Context
+import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CameraMetadata
 import com.amazonaws.services.chime.sdk.meetings.TestConstant
 import com.amazonaws.services.chime.sdk.meetings.analytics.EventAnalyticsController
+import com.amazonaws.services.chime.sdk.meetings.analytics.EventAttributeName
+import com.amazonaws.services.chime.sdk.meetings.analytics.EventAttributes
+import com.amazonaws.services.chime.sdk.meetings.analytics.EventName
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoSource
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.capture.DefaultCameraCaptureSource
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.gl.EglCore
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.gl.EglCoreFactory
-import com.amazonaws.services.chime.sdk.meetings.device.MediaDevice
 import com.amazonaws.services.chime.sdk.meetings.device.MediaDeviceType
 import com.amazonaws.services.chime.sdk.meetings.session.MeetingSessionConfiguration
 import com.amazonaws.services.chime.sdk.meetings.utils.logger.Logger
 import io.mockk.MockKAnnotations
+import io.mockk.MockKMatcherScope
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.impl.annotations.InjectMockKs
@@ -28,8 +33,11 @@ import io.mockk.mockkConstructor
 import io.mockk.runs
 import io.mockk.unmockkConstructor
 import io.mockk.verify
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.test.runBlockingTest
 import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -63,13 +71,15 @@ class DefaultVideoClientControllerCaptureSourceTest {
 
     private lateinit var mockContext: Context
 
+    private lateinit var mockCameraManager: CameraManager
+
     @InjectMockKs
     private lateinit var testVideoClientController: DefaultVideoClientController
 
     @Before
     fun setUp() {
         mockContext = mockk()
-        val mockCameraManager: CameraManager = mockk(relaxed = true)
+        mockCameraManager = mockk(relaxed = true)
         every { mockContext.getSystemService(any()) } returns mockCameraManager
 
         mockkConstructor(DefaultCameraCaptureSource::class)
@@ -87,14 +97,6 @@ class DefaultVideoClientControllerCaptureSourceTest {
     @After
     fun tearDown() {
         unmockkConstructor(DefaultCameraCaptureSource::class)
-    }
-
-    private fun stopAndDestroyAndWait(releases: Int) {
-        runBlockingTest {
-            testVideoClientController.stopAndDestroy()
-        }
-        coVerify(exactly = 1, timeout = TestConstant.globalScopeTimeoutMs) { mockEglCore.release() }
-        verify(exactly = releases) { anyConstructed<DefaultCameraCaptureSource>().release() }
     }
 
     @Test
@@ -161,16 +163,58 @@ class DefaultVideoClientControllerCaptureSourceTest {
     }
 
     @Test
-    fun `startLocalVideo after stopAndDestroy should reuse the camera the previous internal source used`() {
-        val previousCamera = MediaDevice("previous", MediaDeviceType.VIDEO_BACK_CAMERA, "previous-id")
-        every { anyConstructed<DefaultCameraCaptureSource>().device } returns previousCamera
-        every { anyConstructed<DefaultCameraCaptureSource>().device = any() } just runs
+    fun `startLocalVideo after stopAndDestroy should select only the camera the previous internal source used`() {
+        var cameraIds = arrayOf("1")
+        every { mockCameraManager.cameraIdList } answers { cameraIds }
+        every { mockCameraManager.getCameraCharacteristics("0") } returns cameraCharacteristics(CameraMetadata.LENS_FACING_FRONT)
+        every { mockCameraManager.getCameraCharacteristics("1") } returns cameraCharacteristics(CameraMetadata.LENS_FACING_BACK)
         testVideoClientController.startLocalVideo()
         stopAndDestroyAndWait(releases = 1)
 
+        cameraIds = arrayOf("0", "1")
         testVideoClientController.start()
         testVideoClientController.startLocalVideo()
 
-        verify(exactly = 1) { anyConstructed<DefaultCameraCaptureSource>().device = previousCamera }
+        verify(exactly = 0) { mockEventAnalyticsController.publishEvent(EventName.videoInputSelected, videoDeviceType(MediaDeviceType.VIDEO_FRONT_CAMERA), false) }
+        verify(exactly = 2) { mockEventAnalyticsController.publishEvent(EventName.videoInputSelected, videoDeviceType(MediaDeviceType.VIDEO_BACK_CAMERA), false) }
     }
+
+    @Test
+    fun `stopAndDestroy during startLocalVideo should stop and release the internal camera capture source`() {
+        val eglCoreReleased = CountDownLatch(1)
+        every { mockEglCore.release() } answers { eglCoreReleased.countDown() }
+        var stopRequested = false
+        every { mockVideoClientStateController.canAct(any()) } answers {
+            if (!stopRequested) {
+                stopRequested = true
+                testVideoClientController.stopAndDestroy()
+                eglCoreReleased.await(500, TimeUnit.MILLISECONDS)
+            }
+            true
+        }
+
+        testVideoClientController.startLocalVideo()
+
+        assertTrue(eglCoreReleased.await(TestConstant.globalScopeTimeoutMs, TimeUnit.MILLISECONDS))
+        verify(exactly = 1) { anyConstructed<DefaultCameraCaptureSource>().start() }
+        verify(exactly = 1) { anyConstructed<DefaultCameraCaptureSource>().stop() }
+        verify(exactly = 1) { anyConstructed<DefaultCameraCaptureSource>().release() }
+    }
+
+    private fun stopAndDestroyAndWait(releases: Int) {
+        runBlockingTest {
+            testVideoClientController.stopAndDestroy()
+        }
+        coVerify(exactly = 1, timeout = TestConstant.globalScopeTimeoutMs) { mockEglCore.release() }
+        verify(exactly = releases) { anyConstructed<DefaultCameraCaptureSource>().release() }
+    }
+
+    private fun cameraCharacteristics(lensFacing: Int): CameraCharacteristics {
+        val characteristics: CameraCharacteristics = mockk()
+        every { characteristics.get(CameraCharacteristics.LENS_FACING) } returns lensFacing
+        return characteristics
+    }
+
+    private fun MockKMatcherScope.videoDeviceType(type: MediaDeviceType): EventAttributes =
+        match { it[EventAttributeName.videoDeviceType] == type.toString() }
 }

@@ -6,6 +6,7 @@
 package com.amazonaws.services.chime.sdk.meetings.internal.video
 
 import android.content.Context
+import android.hardware.camera2.CameraManager
 import com.amazonaws.services.chime.sdk.meetings.analytics.EventAnalyticsController
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.PrimaryMeetingPromotionObserver
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.LocalVideoConfiguration
@@ -118,15 +119,17 @@ class DefaultVideoClientController(
     }
 
     override fun startLocalVideo(config: LocalVideoConfiguration) {
-        if (!videoClientStateController.canAct(VideoClientState.INITIALIZED)) return
-        val cameraCaptureSource = getOrCreateInternalCaptureSource()
-        videoSourceAdapter.source = cameraCaptureSource
-        logger.info(TAG, "Setting external video source in media client to internal camera source")
-        videoClient?.setExternalVideoSource(videoSourceAdapter, eglCore?.eglContext)
-        videoClient?.setSending(true)
+        synchronized(internalCaptureSourceLock) {
+            if (!videoClientStateController.canAct(VideoClientState.INITIALIZED)) return
+            val cameraCaptureSource = getOrCreateInternalCaptureSource()
+            videoSourceAdapter.source = cameraCaptureSource
+            logger.info(TAG, "Setting external video source in media client to internal camera source")
+            videoClient?.setExternalVideoSource(videoSourceAdapter, eglCore?.eglContext)
+            videoClient?.setSending(true)
 
-        cameraCaptureSource.start()
-        isUsingInternalCaptureSource = true
+            cameraCaptureSource.start()
+            isUsingInternalCaptureSource = true
+        }
         config.safeMaxBitRateKbps.let {
             if (it > 0) videoClient?.setMaxBitRateKbps(it)
         }
@@ -318,27 +321,28 @@ class DefaultVideoClientController(
     }
 
     private fun stopInternalCaptureSourceIfRunning() {
-        if (isUsingInternalCaptureSource) {
-            internalCameraCaptureSource?.stop()
-            isUsingInternalCaptureSource = false
+        synchronized(internalCaptureSourceLock) {
+            if (isUsingInternalCaptureSource) {
+                internalCameraCaptureSource?.stop()
+                isUsingInternalCaptureSource = false
+            }
         }
     }
 
     private fun getOrCreateInternalCaptureSource(): DefaultCameraCaptureSource =
-        synchronized(internalCaptureSourceLock) {
-            internalCameraCaptureSource ?: DefaultCameraCaptureSource(
-                context,
-                logger,
-                DefaultSurfaceTextureCaptureSourceFactory(logger, eglCoreFactory),
-                eventAnalyticsController
-            ).also { source ->
-                lastInternalCamera?.let { source.device = it }
-                if (switchCameraOnCreate) {
-                    source.switchCamera()
-                    switchCameraOnCreate = false
-                }
-                internalCameraCaptureSource = source
+        internalCameraCaptureSource ?: DefaultCameraCaptureSource(
+            context,
+            logger,
+            DefaultSurfaceTextureCaptureSourceFactory(logger, eglCoreFactory),
+            eventAnalyticsController,
+            context.getSystemService(Context.CAMERA_SERVICE) as CameraManager,
+            lastInternalCamera
+        ).also { source ->
+            if (switchCameraOnCreate) {
+                source.switchCamera()
+                switchCameraOnCreate = false
             }
+            internalCameraCaptureSource = source
         }
 
     /**
