@@ -6,12 +6,20 @@
 package com.amazonaws.services.chime.sdkdemo.app
 
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
 import android.net.Uri
+import android.os.IBinder
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Rect
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.gl.DefaultEglCoreFactory
@@ -25,10 +33,13 @@ import com.amazonaws.services.chime.sdkdemo.config.Group
 import com.amazonaws.services.chime.sdkdemo.config.Strings
 import com.amazonaws.services.chime.sdkdemo.devices.AudioTools
 import com.amazonaws.services.chime.sdkdemo.devices.BackgroundImages
+import com.amazonaws.services.chime.sdkdemo.service.MeetingActions
+import com.amazonaws.services.chime.sdkdemo.service.MicrophoneService
 import com.amazonaws.services.chime.sdkdemo.session.ApiClient
 import com.amazonaws.services.chime.sdkdemo.session.ConnectionCheck
 import com.amazonaws.services.chime.sdkdemo.session.ConnectionCheckResult
 import com.amazonaws.services.chime.sdkdemo.session.JoinInfo
+import com.amazonaws.services.chime.sdkdemo.session.JoinInfoOverride
 import com.amazonaws.services.chime.sdkdemo.session.JoinRequest
 import com.amazonaws.services.chime.sdkdemo.session.LeftReason
 import com.amazonaws.services.chime.sdkdemo.session.MeetingController
@@ -47,6 +58,18 @@ sealed class Screen {
     data class Left(val reason: LeftReason) : Screen()
     data class Failed(val joinStage: Boolean, val message: String) : Screen()
 }
+
+/** What the call notification and the picture-in-picture actions show. */
+data class CallState(
+    val inMeeting: Boolean,
+    val title: String,
+    val muted: Boolean,
+    val micAvailable: Boolean,
+    val sendingVideo: Boolean,
+    val videoDisabled: Boolean,
+    val locked: Boolean,
+    val stage: Rect?
+)
 
 sealed class ConnectionStatus {
     object Checking : ConnectionStatus()
@@ -99,12 +122,42 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
     var pickBackgroundImage: () -> Unit = {}
     var openAppSettings: () -> Unit = {}
     var startMicrophoneService: () -> Unit = {}
-    var stopMicrophoneService: () -> Unit = {}
+    var closePictureInPicture: () -> Unit = {}
     var isAppStarted: () -> Boolean = { true }
     var isAppResumed: () -> Boolean = { true }
 
-    /** The call's foreground service; kept here so a recreated activity can bind to it again. */
     var callServiceRunning = false
+        private set
+    private var callService: MicrophoneService.MicrophoneBinder? = null
+    private var callServiceBound = false
+    private val callServiceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            callService = service as? MicrophoneService.MicrophoneBinder
+            updateCallNotification()
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            callService = null
+        }
+    }
+
+    private val meetingActionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val c = controller ?: return
+            if (screen !is Screen.Meeting) return
+            when (intent.action) {
+                MeetingActions.MUTE -> c.applyMute(true)
+                MeetingActions.UNMUTE -> c.applyMute(false)
+                MeetingActions.CAMERA_ON -> c.startVideo()
+                MeetingActions.CAMERA_OFF -> c.stopVideo()
+                MeetingActions.LEAVE -> {
+                    c.leave("Leave in the notification or picture in picture")
+                    // Leaving from the picture-in-picture window closes it rather than shrinking the Left screen into it.
+                    if (inPictureInPicture) closePictureInPicture()
+                }
+            }
+        }
+    }
 
     /** Mute and camera as they were when the last meeting ended, for Rejoin. */
     private var leftMuted: Boolean? = null
@@ -117,6 +170,9 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
     init {
         val image = config.string("backgroundImage")
         if (image.isNotEmpty() && image !in backgroundImages.ids) config.set("backgroundImage", "")
+        ContextCompat.registerReceiver(application, meetingActionReceiver, MeetingActions.filter(), ContextCompat.RECEIVER_NOT_EXPORTED)
+        // The notification ignores the stage bounds, which change on every frame of a resize.
+        viewModelScope.launch { snapshotFlow { callState().copy(stage = null) }.collect { updateCallNotification(it) } }
         viewModelScope.launch {
             if (config.region.isEmpty()) api.nearestRegion()?.let { if (config.region.isEmpty()) config.region = it }
             if (config.region.isEmpty()) config.region = "us-east-1"
@@ -168,30 +224,37 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Settings > General > Override join info; null when the field is empty. */
+    val joinInfoOverride: Result<JoinInfo>?
+        get() = JoinInfoOverride.parse(config.string("joinInfoOverride"))
+
     fun continueFromJoin() {
-        if (joining || config.meeting.isBlank() || config.name.isBlank()) return
-        config.meeting = config.meeting.trim()
-        config.name = config.name.trim()
-        config.rememberName()
+        val override = joinInfoOverride
+        if (joining || override == null && (config.meeting.isBlank() || config.name.isBlank())) return
+        if (override == null) {
+            config.meeting = config.meeting.trim()
+            config.name = config.name.trim()
+            config.rememberName()
+        }
         joining = true
         viewModelScope.launch {
             try {
-                val info = api.join(joinRequest())
-                controller = newController(info)
+                val info = override?.getOrThrow() ?: api.join(joinRequest())
+                controller = newController(info, override != null)
                 chosenAudioDevice = null
                 if (hasPermissions()) showDevicePage() else screen = Screen.Permission(false)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                screen = Screen.Failed(false, e.message ?: e.toString())
+                showFailure(false, e)
             } finally {
                 joining = false
             }
         }
     }
 
-    private fun newController(info: JoinInfo): MeetingController =
-        MeetingController(getApplication(), logger(), config, api, info, config.meeting, eglCoreFactory, toasts).also { c ->
+    private fun newController(info: JoinInfo, overridden: Boolean): MeetingController =
+        MeetingController(getApplication(), logger(), config, api, info, if (overridden) JoinInfoOverride.title(info) else config.meeting, eglCoreFactory, toasts).also { c ->
             c.setAppState(isAppStarted(), isAppResumed())
             // The remembered camera applies to the device page and to Rejoin alike.
             config.rememberedDevice("video")?.let { id -> c.camera.devices().firstOrNull { (it.id ?: it.label) == id }?.let(c.camera::select) }
@@ -359,11 +422,16 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
         } catch (e: Exception) {
             c.release()
             controller = null
-            screen = Screen.Failed(true, e.message ?: e.toString())
+            showFailure(true, e)
             return
         }
         startMicrophoneService()
         screen = Screen.Meeting
+    }
+
+    private fun showFailure(joinStage: Boolean, e: Exception) {
+        logger().error(TAG, "Join failed: $e")
+        screen = Screen.Failed(joinStage, e.message ?: e.toString())
     }
 
     // Meeting
@@ -375,7 +443,7 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
             leftMuted = if (it.micAvailable) it.muted else config.bool("joinMuted")
             leftCameraOn = it.cameraOnAtLeave
         }
-        stopMicrophoneService()
+        stopCallService()
         controller?.release()
         controller = null
         toasts.clearAll()
@@ -399,13 +467,13 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
         joining = true
         viewModelScope.launch {
             try {
-                val found = api.lookupMeeting(config.meeting)
-                if (found?.exists == false) {
+                val override = joinInfoOverride
+                if (override == null && api.lookupMeeting(config.meeting)?.exists == false) {
                     screen = Screen.Left(LeftReason.Ended)
                     return@launch
                 }
-                val info = api.join(joinRequest())
-                val c = newController(info)
+                val info = override?.getOrThrow() ?: api.join(joinRequest())
+                val c = newController(info, override != null)
                 controller = c
                 val audio = config.rememberedDevice("audio")?.let { label -> c.audioDevices.firstOrNull { it.label == label } }
                 c.join(leftMuted ?: config.bool("joinMuted"), leftCameraOn ?: (config.bool("cameraOnAtJoin") && hasPermissions()), audio)
@@ -414,7 +482,7 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 controller?.release()
                 controller = null
-                screen = Screen.Failed(true, e.message ?: e.toString())
+                showFailure(true, e)
                 return@launch
             } finally {
                 joining = false
@@ -444,14 +512,67 @@ class DemoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    override fun onCleared() {
-        controller?.release()
+    /** The app was swiped away from Recents: the meeting is left, and the call service stops once it has been. */
+    fun onTaskRemoved() {
+        val c = controller
         controller = null
-        stopMicrophoneService()
-        super.onCleared()
+        closeOverlays()
+        toasts.clearAll()
+        screen = Screen.Join
+        if (c == null) stopCallService() else c.leaveAndRelease("the app was removed from Recents", ::stopCallService)
+    }
+
+    fun detach() {
+        hasPermissions = { true }
+        hasMicPermission = { true }
+        requestPermissions = {}
+        requestScreenCapture = {}
+        pickBackgroundImage = {}
+        openAppSettings = {}
+        startMicrophoneService = {}
+        closePictureInPicture = {}
+        isAppStarted = { false }
+        isAppResumed = { false }
+    }
+
+    fun callState(): CallState {
+        val c = controller
+        return CallState(
+            inMeeting = screen is Screen.Meeting && c != null,
+            title = c?.title ?: "",
+            muted = c?.muted == true,
+            micAvailable = c?.micAvailable != false,
+            sendingVideo = c?.sendingVideo == true,
+            videoDisabled = c?.videoDisabled != false,
+            locked = c != null && c.isReplica && !c.promoted,
+            stage = stageBounds
+        )
+    }
+
+    fun onCallServiceStarted() {
+        callServiceRunning = true
+        if (!callServiceBound) {
+            val app = getApplication<Application>()
+            callServiceBound = app.bindService(Intent(app, MicrophoneService::class.java), callServiceConnection, Context.BIND_AUTO_CREATE)
+        }
+    }
+
+    fun updateCallNotification(state: CallState = callState()) {
+        if (callServiceRunning && state.inMeeting) callService?.getService()?.update(state.title, state.muted, !state.locked && state.micAvailable)
+    }
+
+    fun stopCallService() {
+        if (!callServiceRunning) return
+        callServiceRunning = false
+        val app = getApplication<Application>()
+        if (callServiceBound) app.unbindService(callServiceConnection)
+        callServiceBound = false
+        callService = null
+        app.stopService(Intent(app, MicrophoneService::class.java))
     }
 
     companion object {
+        private const val TAG = "DemoViewModel"
         private const val LOOKUP_DEBOUNCE_MS = 400L
     }
 }

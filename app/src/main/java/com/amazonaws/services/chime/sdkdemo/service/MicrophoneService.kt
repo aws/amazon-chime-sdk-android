@@ -23,6 +23,7 @@ import androidx.core.app.Person
 import androidx.core.content.ContextCompat
 import com.amazonaws.services.chime.sdkdemo.R
 import com.amazonaws.services.chime.sdkdemo.app.DemoActivity
+import com.amazonaws.services.chime.sdkdemo.app.DemoApplication
 import com.amazonaws.services.chime.sdkdemo.config.Strings
 
 /** Keeps the call alive in the background and shows it as an ongoing-call notification with Mute and Leave. */
@@ -77,6 +78,11 @@ class MicrophoneService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        (application as DemoApplication).viewModel.onTaskRemoved()
+    }
 
     /** Follows the meeting title and mute state; posts only once the service is in the foreground. */
     fun update(title: String, muted: Boolean, canMute: Boolean) {

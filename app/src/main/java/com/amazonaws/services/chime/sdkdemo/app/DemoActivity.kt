@@ -10,13 +10,10 @@ import android.app.AppOpsManager
 import android.app.PictureInPictureParams
 import android.app.RemoteAction
 import android.app.UiModeManager
-import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.drawable.Icon
@@ -24,7 +21,6 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.IBinder
 import android.os.Process
 import android.provider.Settings
 import android.util.Rational
@@ -36,7 +32,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -56,11 +51,11 @@ import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import com.amazonaws.services.chime.sdk.meetings.audiovideo.audio.AudioDeviceCapabilities
 import com.amazonaws.services.chime.sdkdemo.R
 import com.amazonaws.services.chime.sdkdemo.config.Strings
 import com.amazonaws.services.chime.sdkdemo.service.MeetingActions
 import com.amazonaws.services.chime.sdkdemo.service.MicrophoneService
+import com.amazonaws.services.chime.sdkdemo.session.MeetingController
 import com.amazonaws.services.chime.sdkdemo.ui.components.ToastStack
 import com.amazonaws.services.chime.sdkdemo.ui.components.exposeTestTags
 import com.amazonaws.services.chime.sdkdemo.ui.screens.DevicesScreen
@@ -75,52 +70,9 @@ import com.amazonaws.services.chime.sdkdemo.ui.theme.DemoTheme
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-/** What the call notification and the picture-in-picture actions show. */
-private data class CallState(
-    val inMeeting: Boolean,
-    val title: String,
-    val muted: Boolean,
-    val micAvailable: Boolean,
-    val sendingVideo: Boolean,
-    val videoDisabled: Boolean,
-    val locked: Boolean,
-    val stage: Rect?
-)
-
 class DemoActivity : ComponentActivity() {
-    private val vm: DemoViewModel by viewModels()
-    private var microphoneService: MicrophoneService? = null
-    private var serviceBound = false
+    private val vm: DemoViewModel by lazy { (application as DemoApplication).viewModel }
     private var notificationPermissionAsked = false
-
-    private val microphoneServiceConnection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-            microphoneService = (service as? MicrophoneService.MicrophoneBinder)?.getService()
-            updateCallNotification(callState())
-        }
-
-        override fun onServiceDisconnected(name: ComponentName?) {
-            microphoneService = null
-        }
-    }
-
-    private val meetingActionReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            val c = vm.controller ?: return
-            if (vm.screen !is Screen.Meeting) return
-            when (intent.action) {
-                MeetingActions.MUTE -> c.applyMute(true)
-                MeetingActions.UNMUTE -> c.applyMute(false)
-                MeetingActions.CAMERA_ON -> c.startVideo()
-                MeetingActions.CAMERA_OFF -> c.stopVideo()
-                MeetingActions.LEAVE -> {
-                    c.leave()
-                    // Leaving from the picture-in-picture window closes it rather than shrinking the Left screen into it.
-                    if (vm.inPictureInPicture) moveTaskToBack(true)
-                }
-            }
-        }
-    }
 
     // A dismissed request returns an empty map, so the outcome is read from the permissions themselves.
     // A dismissed request returns an empty map, so the outcome is read from the permissions themselves. With either
@@ -130,7 +82,7 @@ class DemoActivity : ComponentActivity() {
     }
 
     private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) updateCallNotification(callState())
+        if (granted) vm.updateCallNotification()
     }
 
     private val screenCaptureLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -146,7 +98,7 @@ class DemoActivity : ComponentActivity() {
     ) { uri -> uri?.let(vm::addBackgroundImage) }
 
     private val requiredPermissions: Array<String>
-        get() = (AudioDeviceCapabilities.InputAndOutput.requiredPermissions() + Manifest.permission.CAMERA).distinct().toTypedArray()
+        get() = (MeetingController.audioDeviceCapabilities(vm.config.string("audioDevices")).requiredPermissions() + Manifest.permission.CAMERA).distinct().toTypedArray()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -162,16 +114,12 @@ class DemoActivity : ComponentActivity() {
         vm.pickBackgroundImage = { backgroundImageLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
         vm.openAppSettings = { openAppSettings() }
         vm.startMicrophoneService = { startMicrophoneService() }
-        vm.stopMicrophoneService = { stopMicrophoneService() }
+        vm.closePictureInPicture = { moveTaskToBack(true) }
         vm.isAppStarted = { lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
         vm.isAppResumed = { lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
-        // A recreated activity binds again to the call service the meeting already runs.
-        if (vm.callServiceRunning) bindCallService(0)
-        ContextCompat.registerReceiver(this, meetingActionReceiver, MeetingActions.filter(), ContextCompat.RECEIVER_NOT_EXPORTED)
+        vm.inPictureInPicture = isInPictureInPictureMode
         // Snapshot observation keeps running while the activity is stopped, unlike recomposition.
-        lifecycleScope.launch { snapshotFlow { callState() }.collect { showCallState(it) } }
-        // The notification ignores the stage bounds, which change on every frame of a resize.
-        lifecycleScope.launch { snapshotFlow { callState().copy(stage = null) }.collect { updateCallNotification(it) } }
+        lifecycleScope.launch { snapshotFlow { vm.callState() }.collect { showCallState(it) } }
         if (savedInstanceState == null) handleLink(intent)
         setContent {
             val theme = vm.config.string("theme")
@@ -271,27 +219,9 @@ class DemoActivity : ComponentActivity() {
         getSystemService(UiModeManager::class.java)?.setApplicationNightMode(mode)
     }
 
-    private fun callState(): CallState {
-        val c = vm.controller
-        return CallState(
-            inMeeting = vm.screen is Screen.Meeting && c != null,
-            title = c?.title ?: "",
-            muted = c?.muted == true,
-            micAvailable = c?.micAvailable != false,
-            sendingVideo = c?.sendingVideo == true,
-            videoDisabled = c?.videoDisabled != false,
-            locked = c != null && c.isReplica && !c.promoted,
-            stage = vm.stageBounds
-        )
-    }
-
     private fun showCallState(state: CallState) {
         if (state.inMeeting) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (supportsPip()) setPictureInPictureParams(pipParams(state))
-    }
-
-    private fun updateCallNotification(state: CallState) {
-        if (vm.callServiceRunning && state.inMeeting) microphoneService?.update(state.title, state.muted, !state.locked && state.micAvailable)
     }
 
     private fun supportsPip() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
@@ -310,7 +240,7 @@ class DemoActivity : ComponentActivity() {
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
-    private fun pipParams(state: CallState = callState()): PictureInPictureParams {
+    private fun pipParams(state: CallState = vm.callState()): PictureInPictureParams {
         val stage = state.stage?.takeIf { it.width > 0f && it.height > 0f }
         val landscape = stage != null && stage.width > stage.height
         val builder = PictureInPictureParams.Builder()
@@ -410,8 +340,7 @@ class DemoActivity : ComponentActivity() {
         } catch (e: IllegalStateException) {
             return
         }
-        vm.callServiceRunning = true
-        bindCallService(Context.BIND_AUTO_CREATE)
+        vm.onCallServiceStarted()
         // Requested after the service starts, while the app is still in the foreground.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationPermissionAsked &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -421,27 +350,9 @@ class DemoActivity : ComponentActivity() {
         }
     }
 
-    private fun bindCallService(flags: Int) {
-        if (!serviceBound) serviceBound = bindService(Intent(this, MicrophoneService::class.java), microphoneServiceConnection, flags)
-    }
-
-    private fun unbindCallService() {
-        if (serviceBound) unbindService(microphoneServiceConnection)
-        serviceBound = false
-        microphoneService = null
-    }
-
-    private fun stopMicrophoneService() {
-        if (!vm.callServiceRunning) return
-        unbindCallService()
-        stopService(Intent(this, MicrophoneService::class.java))
-        vm.callServiceRunning = false
-    }
-
-    // Recreated for a configuration change, the activity only unbinds; the meeting's service keeps running.
     override fun onDestroy() {
-        unregisterReceiver(meetingActionReceiver)
-        if (isFinishing) stopMicrophoneService() else unbindCallService()
+        vm.detach()
+        if (!isChangingConfigurations) vm.inPictureInPicture = false
         super.onDestroy()
     }
 

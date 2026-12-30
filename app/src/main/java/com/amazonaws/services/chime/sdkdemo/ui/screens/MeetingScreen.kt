@@ -78,9 +78,13 @@ import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LowPriority
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.NetworkWifi1Bar
 import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.Pause
@@ -90,6 +94,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.Visibility
@@ -133,6 +138,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -149,10 +156,13 @@ import com.amazonaws.services.chime.sdkdemo.session.MeetingController
 import com.amazonaws.services.chime.sdkdemo.session.REACTION_EMOJI
 import com.amazonaws.services.chime.sdkdemo.session.StageItem
 import com.amazonaws.services.chime.sdkdemo.session.StageLayout
+import com.amazonaws.services.chime.sdkdemo.session.TILE_VIDEO_PRIORITIES
+import com.amazonaws.services.chime.sdkdemo.session.TILE_VIDEO_RESOLUTIONS
 import com.amazonaws.services.chime.sdkdemo.ui.components.ButtonKind
 import com.amazonaws.services.chime.sdkdemo.ui.components.ComposableContent
 import com.amazonaws.services.chime.sdkdemo.ui.components.ComposableTinted
 import com.amazonaws.services.chime.sdkdemo.ui.components.DemoButton
+import com.amazonaws.services.chime.sdkdemo.ui.components.DemoTextField
 import com.amazonaws.services.chime.sdkdemo.ui.components.Haptic
 import com.amazonaws.services.chime.sdkdemo.ui.components.MenuEntry
 import com.amazonaws.services.chime.sdkdemo.ui.components.MenuList
@@ -173,6 +183,8 @@ private sealed class Sheet {
     object Camera : Sheet()
     object Details : Sheet()
     data class TileOptions(val item: StageItem) : Sheet()
+    data class TileResolution(val attendeeId: String) : Sheet()
+    data class TilePriority(val attendeeId: String) : Sheet()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -186,6 +198,7 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var panel by remember { mutableStateOf<Panel?>(null) }
     var leaveDialog by remember { mutableStateOf<Boolean?>(null) }
+    var videoConfigDialog by remember { mutableStateOf(false) }
     var dockVisible by remember { mutableStateOf(true) }
     var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var inviteDismissed by remember { mutableStateOf(false) }
@@ -194,9 +207,9 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
     val lastPanel = remember { Ref<Panel?>(null) }
     val touchExploration = rememberTouchExploration()
 
-    LaunchedEffect(lastTouch, sheet, panel, leaveDialog, touchExploration) {
+    LaunchedEffect(lastTouch, sheet, panel, leaveDialog, videoConfigDialog, touchExploration) {
         dockVisible = true
-        if (sheet == null && panel == null && leaveDialog == null && !touchExploration) {
+        if (sheet == null && panel == null && leaveDialog == null && !videoConfigDialog && !touchExploration) {
             delay(AUTO_HIDE_MS)
             dockVisible = false
         }
@@ -205,6 +218,7 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
     LaunchedEffect(vm.overlayCloses) {
         sheet = null
         leaveDialog = null
+        videoConfigDialog = false
     }
     BackHandler(panel != null) { panel = null }
     var captionsShown by remember { mutableStateOf(false) }
@@ -350,11 +364,26 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
             val close = { sheet = null }
             when (current) {
                 Sheet.React -> ReactSheet(c, close)
-                Sheet.More -> MenuList(moreEntries(c, vm, enterPip, phone = compact, onPanel = { panel = it }, onDetails = { sheet = Sheet.Details }, onAudio = { sheet = Sheet.Audio }, onCamera = { sheet = Sheet.Camera }, onEnd = { leaveDialog = true }), onDismiss = close)
+                Sheet.More -> MenuList(moreEntries(c, vm, enterPip, phone = compact, onPanel = { panel = it }, onDetails = { sheet = Sheet.Details }, onAudio = { sheet = Sheet.Audio }, onCamera = { sheet = Sheet.Camera }, onVideoConfiguration = { videoConfigDialog = true }, onEnd = { leaveDialog = true }), onDismiss = close)
                 Sheet.Audio -> MenuList(audioEntries(c, vm), onDismiss = close)
                 Sheet.Camera -> MenuList(cameraEntries(c, vm), onDismiss = close)
                 Sheet.Details -> MeetingDetails(c, config, onCopy = { vm.copyJoinLink(copy) }, onShare = { share(config.shareUrl()) })
-                is Sheet.TileOptions -> MenuList(tileEntries(c, vm, current.item), onDismiss = close)
+                is Sheet.TileOptions -> MenuList(
+                    tileEntries(c, vm, current.item, onResolution = { sheet = Sheet.TileResolution(it) }, onPriority = { sheet = Sheet.TilePriority(it) }),
+                    onDismiss = close
+                )
+                is Sheet.TileResolution -> MenuList(
+                    tileChoiceEntries(Strings.videoResolution, Strings.videoResolutionNote, TILE_VIDEO_RESOLUTIONS, c.subscriptionOf(current.attendeeId).second) {
+                        c.chooseVideoResolution(current.attendeeId, it)
+                    },
+                    onDismiss = close
+                )
+                is Sheet.TilePriority -> MenuList(
+                    tileChoiceEntries(Strings.videoPriority, Strings.videoPriorityNote, TILE_VIDEO_PRIORITIES, c.subscriptionOf(current.attendeeId).first) {
+                        c.chooseVideoPriority(current.attendeeId, it)
+                    },
+                    onDismiss = close
+                )
             }
         }
     }
@@ -372,12 +401,39 @@ fun MeetingScreen(vm: DemoViewModel, c: MeetingController, copy: (String) -> Uni
                         { if (endMode) { leaveDialog = null; haptic(Haptic.Reject); c.endForEveryone() } else leaveDialog = true },
                         kind = if (endMode) ButtonKind.Danger else ButtonKind.GhostDanger, small = true, tag = "buttonEndConfirm"
                     )
-                    if (!endMode) DemoButton(Strings.leave, { leaveDialog = null; haptic(Haptic.Reject); c.leave() }, kind = ButtonKind.Danger, small = true, tag = "buttonLeaveConfirm")
+                    if (!endMode) DemoButton(Strings.leave, { leaveDialog = null; haptic(Haptic.Reject); c.leave("Leave in the meeting") }, kind = ButtonKind.Danger, small = true, tag = "buttonLeaveConfirm")
                 }
             },
             dismissButton = { DemoButton(Strings.cancel, { leaveDialog = null }, kind = ButtonKind.Ghost, small = true) }
         )
     }
+    if (videoConfigDialog) VideoConfigurationDialog(c) { videoConfigDialog = false }
+}
+
+@Composable
+private fun VideoConfigurationDialog(c: MeetingController, onClose: () -> Unit) {
+    val colors = Demo.colors
+    var text by remember { mutableStateOf(c.videoMaxBitrateKbps?.toString() ?: "") }
+    val apply = {
+        c.setVideoMaxBitrate(text.toIntOrNull()?.takeIf { it > 0 })
+        onClose()
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = colors.bgElevated,
+        title = { Text(Strings.videoConfiguration, color = colors.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(Modifier.exposeTestTags(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(Strings.videoMaxBitrateHelp, color = colors.textMuted)
+                DemoTextField(
+                    text, { value -> text = value.filter(Char::isDigit).take(5) }, placeholder = Strings.videoMaxBitrateDefault, tag = "fieldVideoMaxBitrate",
+                    label = Strings.videoMaxBitrate, imeAction = ImeAction.Done, onDone = apply, keyboardType = KeyboardType.Number
+                )
+            }
+        },
+        confirmButton = { Row(Modifier.exposeTestTags()) { DemoButton(Strings.apply, apply, kind = ButtonKind.Primary, small = true, tag = "buttonVideoConfigApply") } },
+        dismissButton = { DemoButton(Strings.cancel, onClose, kind = ButtonKind.Ghost, small = true) }
+    )
 }
 
 @Composable
@@ -555,7 +611,9 @@ private fun Dock(c: MeetingController, vm: DemoViewModel, compact: Boolean, pane
                 if (c.muted || !c.micAvailable) Icon(Icons.Filled.MicOff, null, Modifier.size(22.dp), tint = tint) else MicLevelIcon(me?.level ?: 0f, null, 22.dp, tint)
             }
         ) {
-            if (!c.micAvailable) {
+            if (c.joinedAudioDevices != "inputAndOutput") {
+                vm.toasts.show(Strings.joinedWithoutAudioInput(vm.config.choiceLabel("audioDevices", c.joinedAudioDevices)), 8000, Strings.settings) { vm.settingsTab = Group.Audio }
+            } else if (!c.micAvailable) {
                 vm.toasts.show(Strings.joinedWithoutMicrophone, 8000, Strings.openSettings) { vm.openAppSettings() }
             } else {
                 haptic(if (c.muted) Haptic.ToggleOn else Haptic.ToggleOff)
@@ -572,10 +630,10 @@ private fun Dock(c: MeetingController, vm: DemoViewModel, compact: Boolean, pane
         ) { c.toggleVideo() }
         if (!compact) {
             DockButton(
-                if (c.sharing) Strings.stopShare else Strings.share, "buttonShare",
-                icon = if (c.sharing) Icons.AutoMirrored.Filled.StopScreenShare else Icons.AutoMirrored.Filled.ScreenShare,
-                state = if (c.sharing) DockState.FeatureOn else DockState.Normal, enabled = !c.contentDisabled && !disabledForReplica && !c.shareStarting, showLabel = true
-            ) { if (c.sharing) c.stopScreenShare() else vm.requestScreenCapture() }
+                if (c.shareActive) Strings.stopShare else Strings.share, "buttonShare",
+                icon = if (c.shareActive) Icons.AutoMirrored.Filled.StopScreenShare else Icons.AutoMirrored.Filled.ScreenShare,
+                state = if (c.shareActive) DockState.FeatureOn else DockState.Normal, enabled = !c.contentDisabled && !disabledForReplica, showLabel = true
+            ) { if (c.shareActive) c.stopScreenShare() else if (c.canStartScreenShare()) vm.requestScreenCapture() }
             DockButton(
                 if (c.handRaised) Strings.reactHandRaised else Strings.react, "buttonReact",
                 icon = if (c.handRaised) Icons.Filled.PanTool else Icons.Filled.EmojiEmotions,
@@ -695,20 +753,30 @@ private fun moreEntries(
     onDetails: () -> Unit,
     onAudio: () -> Unit,
     onCamera: () -> Unit,
+    onVideoConfiguration: () -> Unit,
     onEnd: () -> Unit
 ): List<MenuEntry> {
     val config = vm.config
     val entries = mutableListOf(MenuEntry.header(Strings.meetingSection))
     entries += MenuEntry(Strings.meetingDetails, icon = Icons.Filled.Info, onClick = onDetails)
-    entries += MenuEntry(Strings.audioOptions, icon = Icons.AutoMirrored.Filled.VolumeUp, onClick = onAudio)
+    if (c.joinedAudioDevices != "none") entries += MenuEntry(Strings.audioOptions, icon = Icons.AutoMirrored.Filled.VolumeUp, onClick = onAudio)
     if (!c.videoDisabled) entries += MenuEntry(Strings.cameraOptions, icon = Icons.Filled.Videocam, onClick = onCamera)
+    if (!c.videoDisabled) {
+        entries += MenuEntry(Strings.videoConfiguration, c.videoMaxBitrateKbps?.let(Strings::videoMaxBitrateValue) ?: Strings.videoMaxBitrateDefault, Icons.Filled.Tune, onClick = onVideoConfiguration)
+    }
     if (phone) {
         val disabledForReplica = c.isReplica && !c.promoted
         entries += MenuEntry(
-            if (c.sharing) Strings.stopShare else Strings.shareScreen,
-            icon = if (c.sharing) Icons.AutoMirrored.Filled.StopScreenShare else Icons.AutoMirrored.Filled.ScreenShare,
-            enabled = !c.contentDisabled && !disabledForReplica && !c.shareStarting
-        ) { if (c.sharing) c.stopScreenShare() else vm.requestScreenCapture() }
+            if (c.shareActive) Strings.stopShare else Strings.shareScreen,
+            icon = if (c.shareActive) Icons.AutoMirrored.Filled.StopScreenShare else Icons.AutoMirrored.Filled.ScreenShare,
+            enabled = !c.contentDisabled && !disabledForReplica
+        ) { if (c.shareActive) c.stopScreenShare() else if (c.canStartScreenShare()) vm.requestScreenCapture() }
+    }
+    if (!c.contentDisabled) {
+        entries += MenuEntry(
+            Strings.optimizeForVideoClip, if (c.shareActive) Strings.takesEffectNextShare else null, Icons.Filled.Movie,
+            checked = config.bool("optimizeForVideoClip"), keepOpen = true
+        ) { config.set("optimizeForVideoClip", !config.bool("optimizeForVideoClip")) }
     }
     if (c.isReplica) entries += MenuEntry(if (c.promoted) Strings.demote else Strings.promote, icon = Icons.Filled.WorkspacePremium) { c.togglePromotion() }
     if (c.transcriptionActive) entries += MenuEntry(Strings.transcript, icon = Icons.Filled.ClosedCaption) { onPanel(Panel.Transcript) }
@@ -749,16 +817,25 @@ private fun moreEntries(
     return entries
 }
 
-private fun audioEntries(c: MeetingController, vm: DemoViewModel): List<MenuEntry> =
-    listOf(MenuEntry.header(Strings.speaker)) +
+private fun audioEntries(c: MeetingController, vm: DemoViewModel): List<MenuEntry> {
+    val microphone = when {
+        c.joinedAudioDevices != "inputAndOutput" ->
+            MenuEntry.info(Strings.notUsedByAudioDevices(vm.config.choiceLabel("audioDevices", c.joinedAudioDevices)), null, Icons.Filled.MicOff)
+        !c.micAvailable -> MenuEntry.info(Strings.microphoneBlockedLabel, Strings.microphoneAccessOff, Icons.Filled.MicOff)
+        else -> MenuEntry.info(c.microphoneLabel(), Strings.microphoneFollowsSpeaker, Icons.Filled.Mic)
+    }
+    return listOfNotNull(
+        MenuEntry.header(Strings.microphone),
+        microphone,
+        MenuEntry(Strings.noiseSuppression, Strings.noiseSuppressionDescription, Icons.Filled.GraphicEq, checked = vm.config.bool("noiseSuppression")) {
+            c.setNoiseSuppression(!vm.config.bool("noiseSuppression"))
+        }.takeIf { c.micAvailable },
+        MenuEntry.separator(),
+        MenuEntry.header(Strings.speaker)
+    ) +
         c.audioDevices.map { device -> MenuEntry(device.label, checked = device == c.activeAudioDevice, choice = true) { c.chooseAudioDevice(device) } } +
-        listOf(
-            MenuEntry.separator(),
-            MenuEntry(Strings.noiseSuppression, Strings.noiseSuppressionDescription, Icons.Filled.GraphicEq, checked = vm.config.bool("noiseSuppression")) {
-                c.setNoiseSuppression(!vm.config.bool("noiseSuppression"))
-            },
-            MenuEntry(Strings.muteIncomingAudio, icon = Icons.AutoMirrored.Filled.VolumeOff, checked = c.playbackMuted) { c.togglePlaybackMute() }
-        )
+        MenuEntry(Strings.muteIncomingAudio, icon = Icons.AutoMirrored.Filled.VolumeOff, checked = c.playbackMuted) { c.togglePlaybackMute() }
+}
 
 private fun cameraEntries(c: MeetingController, vm: DemoViewModel): List<MenuEntry> =
     cameraMenuEntries(c.camera, vm.config) +
@@ -767,7 +844,7 @@ private fun cameraEntries(c: MeetingController, vm: DemoViewModel): List<MenuEnt
             MenuEntry(Strings.applyBackgroundEffects, icon = Icons.Filled.AutoAwesome) { vm.settingsTab = Group.Video }
         )
 
-private fun tileEntries(c: MeetingController, vm: DemoViewModel, item: StageItem): List<MenuEntry> {
+private fun tileEntries(c: MeetingController, vm: DemoViewModel, item: StageItem, onResolution: (String) -> Unit, onPriority: (String) -> Unit): List<MenuEntry> {
     val tile = (item as? StageItem.Video)?.tile ?: return emptyList()
     if (tile.isLocal) {
         val mirrored = vm.config.bool("mirrorSelfView")
@@ -777,11 +854,22 @@ private fun tileEntries(c: MeetingController, vm: DemoViewModel, item: StageItem
         )
     }
     val pinned = c.pinned == tile.attendeeId
-    return listOf(
+    val entries = mutableListOf(
         MenuEntry(if (pinned) Strings.unpin else Strings.pinToStage, icon = Icons.Filled.PushPin) { c.togglePin(tile.attendeeId) },
         MenuEntry(if (tile.pauseState == VideoPauseState.Unpaused) Strings.pauseVideo else Strings.resumeVideo, icon = if (tile.pauseState == VideoPauseState.Unpaused) Icons.Filled.Pause else Icons.Filled.PlayArrow) { c.togglePause(tile) }
     )
+    if (!tile.isContent) {
+        val (priority, resolution) = c.subscriptionOf(tile.attendeeId)
+        entries += MenuEntry.separator()
+        entries += MenuEntry(Strings.videoResolution, TILE_VIDEO_RESOLUTIONS.first { it.first == resolution }.second, Icons.Filled.HighQuality) { onResolution(tile.attendeeId) }
+        entries += MenuEntry(Strings.videoPriority, TILE_VIDEO_PRIORITIES.first { it.first == priority }.second, Icons.Filled.LowPriority) { onPriority(tile.attendeeId) }
+    }
+    return entries
 }
+
+private fun <T> tileChoiceEntries(title: String, note: String, choices: List<Pair<T, String>>, current: T, choose: (T) -> Unit): List<MenuEntry> =
+    listOf(MenuEntry.header(title), MenuEntry.custom { Text(note, color = Demo.colors.textMuted, fontSize = 13.sp) }) +
+        choices.map { (value, label) -> MenuEntry(label, checked = value == current, choice = true) { choose(value) } }
 
 private const val AUTO_HIDE_MS = 4000L
 private const val CAPTIONS_HIDE_MS = 6000L
