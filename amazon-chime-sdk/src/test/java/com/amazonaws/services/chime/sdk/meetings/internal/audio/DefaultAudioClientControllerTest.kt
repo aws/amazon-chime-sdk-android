@@ -35,6 +35,7 @@ import io.mockk.MockKAnnotations
 import io.mockk.every
 import io.mockk.impl.annotations.MockK
 import io.mockk.just
+import io.mockk.mockk
 import io.mockk.mockkClass
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
@@ -111,11 +112,13 @@ class DefaultAudioClientControllerTest {
             mockEventAnlyticsStateController,
             mockEventAnalyticsController
         )
+        SharedAudioClientListener.setActiveObserver(mockAudioClientObserver)
         Dispatchers.setMain(testDispatcher)
     }
 
     @After
     fun teardown() {
+        SharedAudioClientListener.clearActiveObserver(mockAudioClientObserver)
         Dispatchers.resetMain()
         testDispatcher.cleanupTestCoroutines()
     }
@@ -646,6 +649,63 @@ class DefaultAudioClientControllerTest {
     }
 
     @Test
+    fun `start should direct AudioClient callbacks to its observer`() {
+        setupStartTests()
+        SharedAudioClientListener.setActiveObserver(mockk())
+
+        startAudioClientController()
+
+        assertTrue(SharedAudioClientListener.isActiveObserver(mockAudioClientObserver))
+    }
+
+    @Test
+    fun `start should stop directing AudioClient callbacks to its observer when the session fails to start`() {
+        setupStartTests()
+        every { mockAudioClient.startSession(any()) } returns testAudioClientFailureCode
+
+        startAudioClientController()
+
+        assertFalse(SharedAudioClientListener.isActiveObserver(mockAudioClientObserver))
+    }
+
+    @Test
+    fun `stop should stop directing AudioClient callbacks to its observer`() {
+        setupStartTests()
+        startAudioClientController()
+        every { mockAudioClient.stopSession() } returns testAudioClientSuccessCode
+
+        audioClientController.stop()
+
+        verify(timeout = TestConstant.globalScopeTimeoutMs) { mockAudioClientObserver.notifyAudioClientObserver(any()) }
+        assertFalse(SharedAudioClientListener.isActiveObserver(mockAudioClientObserver))
+    }
+
+    @Test
+    fun `stop should not stop an AudioClient session started by another meeting session`() {
+        setupStartTests()
+        startAudioClientController()
+        SharedAudioClientListener.setActiveObserver(mockk())
+        every { mockAudioClient.stopSession() } returns testAudioClientSuccessCode
+
+        audioClientController.stop()
+        Thread.sleep(500)
+
+        verify(exactly = 0) { mockAudioClient.stopSession() }
+        assertEquals(AudioClientState.STARTED, DefaultAudioClientController.audioClientState)
+    }
+
+    @Test
+    fun `setMute should not mute an AudioClient session started by another meeting session`() {
+        setupStartTests()
+        startAudioClientController()
+        SharedAudioClientListener.setActiveObserver(mockk())
+        every { mockAudioClient.setMicMute(any()) } returns testAudioClientSuccessCode
+
+        assertFalse(audioClientController.setMute(true))
+        verify(exactly = 0) { mockAudioClient.setMicMute(any()) }
+    }
+
+    @Test
     fun `setVoiceEnabled should call AudioClient setVoiceFocusNoiseSuppression when audio client status is started`() {
         setupStartTests()
         audioClientController.start(
@@ -995,5 +1055,21 @@ class DefaultAudioClientControllerTest {
 
         verify(exactly = 1, timeout = TestConstant.globalScopeTimeoutMs) { mockAudioClient.stopSession() }
         verify(exactly = 0) { audioManager.clearCommunicationDevice() }
+    }
+
+    private fun startAudioClientController() {
+        audioClientController.start(
+            testAudioFallbackUrl,
+            testAudioHostUrl,
+            testMeetingId,
+            testAttendeeId,
+            testJoinToken,
+            AudioMode.Stereo48K,
+            AudioDeviceCapabilities.InputAndOutput,
+            AudioStreamType.VoiceCall,
+            AudioRecordingPresetOverride.None,
+            true,
+            reconnectTimeoutMs = 180000
+        )
     }
 }

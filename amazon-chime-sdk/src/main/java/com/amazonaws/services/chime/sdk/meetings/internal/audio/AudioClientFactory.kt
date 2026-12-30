@@ -10,8 +10,7 @@ import android.util.Log
 import com.xodee.client.audio.audioclient.AudioClient
 
 class AudioClientFactory private constructor(
-    context: Context,
-    audioClientObserver: AudioClientObserver
+    context: Context
 ) {
     private val audioClient: AudioClient
 
@@ -24,27 +23,24 @@ class AudioClientFactory private constructor(
         }
         audioClient = AudioClient(
             context.assets,
-            audioClientObserver,
-            audioClientObserver,
-            audioClientObserver,
-            audioClientObserver,
-            audioClientObserver,
-            audioClientObserver,
-            audioClientObserver,
-            audioClientObserver,
+            SharedAudioClientListener,
+            SharedAudioClientListener,
+            SharedAudioClientListener,
+            SharedAudioClientListener,
+            SharedAudioClientListener,
+            SharedAudioClientListener,
+            SharedAudioClientListener,
+            SharedAudioClientListener,
             0
         )
     }
 
     companion object {
-        fun getAudioClient(
-            context: Context,
-            audioClientObserver: AudioClientObserver
-        ): AudioClient {
-            return AudioClientFactory(
-                context,
-                audioClientObserver
-            ).audioClient
+        private var instance: AudioClientFactory? = null
+
+        @Synchronized
+        fun getAudioClient(context: Context): AudioClient {
+            return (instance ?: AudioClientFactory(context).also { instance = it }).audioClient
         }
     }
 }

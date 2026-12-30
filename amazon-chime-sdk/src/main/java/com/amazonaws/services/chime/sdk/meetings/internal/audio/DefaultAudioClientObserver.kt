@@ -577,6 +577,7 @@ class DefaultAudioClientObserver(
                 audioClient?.stopSession()
                 appStateMonitor.stop()
                 DefaultAudioClientController.audioClientState = AudioClientState.STOPPED
+                SharedAudioClientListener.clearActiveObserver(this@DefaultAudioClientObserver)
                 notifyAudioClientObserver { observer ->
                     observer.onAudioSessionStopped(MeetingSessionStatus(statusCode))
                 }

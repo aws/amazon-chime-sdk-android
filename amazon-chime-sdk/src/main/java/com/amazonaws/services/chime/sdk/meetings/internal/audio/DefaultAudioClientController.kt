@@ -251,10 +251,12 @@ class DefaultAudioClientController(
                 .withReconnectTimeoutMs(reconnectTimeoutMs)
                 .build()
 
+            SharedAudioClientListener.setActiveObserver(audioClientObserver)
             val res = audioClient.startSession(config)
 
             if (res != AUDIO_CLIENT_RESULT_SUCCESS) {
                 logger.error(TAG, "Failed to start audio session. Response code: $res")
+                SharedAudioClientListener.clearActiveObserver(audioClientObserver)
 
                 eventAnalyticsController.publishEvent(
                     EventName.meetingStartFailed,
@@ -268,7 +270,7 @@ class DefaultAudioClientController(
     }
 
     override fun stop() {
-        if (audioClientState != AudioClientState.STARTED) {
+        if (!isStarted()) {
             logger.error(
                 TAG,
                 "Current audio client state $audioClientState is invalid to stop audio, ignoring"
@@ -284,6 +286,7 @@ class DefaultAudioClientController(
             } else {
                 logger.info(TAG, "Stopped audio session.")
                 audioClientState = AudioClientState.STOPPED
+                SharedAudioClientListener.clearActiveObserver(audioClientObserver)
                 resetAudioManager()
                 notifyStop()
                 audioClientObserver.notifyAudioClientObserver { observer ->
@@ -320,19 +323,19 @@ class DefaultAudioClientController(
     }
 
     override fun setMute(isMuted: Boolean): Boolean {
-        return audioClientState == AudioClientState.STARTED && AudioClient.AUDIO_CLIENT_OK == audioClient.setMicMute(
+        return isStarted() && AudioClient.AUDIO_CLIENT_OK == audioClient.setMicMute(
             isMuted
         )
     }
 
     override fun setPlaybackMute(isMuted: Boolean): Boolean {
-        return audioClientState == AudioClientState.STARTED && AudioClient.AUDIO_CLIENT_OK == audioClient.setSpkMute(
+        return isStarted() && AudioClient.AUDIO_CLIENT_OK == audioClient.setSpkMute(
             isMuted
         )
     }
 
     override fun setVoiceFocusEnabled(enabled: Boolean): Boolean {
-        if (audioClientState == AudioClientState.STARTED) {
+        if (isStarted()) {
             val result = audioClient.setVoiceFocusNoiseSuppression(enabled)
 
             if (result == AudioClient.AUDIO_CLIENT_OK) {
@@ -361,7 +364,7 @@ class DefaultAudioClientController(
     }
 
     override fun isVoiceFocusEnabled(): Boolean {
-        if (audioClientState == AudioClientState.STARTED) {
+        if (isStarted()) {
             return audioClient.getVoiceFocusNoiseSuppression()
         } else {
             logger.error(
@@ -376,7 +379,7 @@ class DefaultAudioClientController(
         credentials: MeetingSessionCredentials,
         observer: PrimaryMeetingPromotionObserver
     ) {
-        if (audioClientState != AudioClientState.STARTED) {
+        if (!isStarted()) {
             observer.onPrimaryMeetingPromotion(MeetingSessionStatus(MeetingSessionStatusCode.AudioServiceUnavailable))
             return
         }
@@ -385,10 +388,15 @@ class DefaultAudioClientController(
     }
 
     override fun demoteFromPrimaryMeeting() {
-        if (audioClientState != AudioClientState.STARTED) {
+        if (!isStarted()) {
             return
         }
         audioClient.demoteFromPrimaryMeeting()
+    }
+
+    private fun isStarted(): Boolean {
+        return audioClientState == AudioClientState.STARTED &&
+            SharedAudioClientListener.isActiveObserver(audioClientObserver)
     }
 
     private fun mapAudioDeviceCapabilitiesToInternal(audioDeviceCapabilities: AudioDeviceCapabilities): AudioDeviceCapabilitiesInternal = when (audioDeviceCapabilities) {
