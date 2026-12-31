@@ -3,8 +3,14 @@
 ### Changed
 * [Demo] Rebuilt the demo app in Jetpack Compose with the browser demo's flow: a join screen that looks the meeting up as you type, a device check with camera preview, microphone test, test tone and connection check, and a meeting screen with Speaker, Gallery and Spotlight layouts, People and Chat panels, reactions, raised hands, live captions, picture-in-picture and a leave dialog. Chat and reactions interoperate with the browser demo.
 
+### Added
+* Added an optional `initialDevice` parameter to `DefaultCameraCaptureSource` to choose the camera it starts on.
+
 ### Removed
 * **Breaking** Removed support for Android 5.0, 5.1 and 6.0 (API 21 to 23). Apps building with the Amazon Chime SDK must set `minSdkVersion` to 24 (Android 7.0) or above. Android 7.0 is the minimum version supported and tested with libwebrtc M157, the new WebRTC version the media library is built on.
+
+### Fixed
+* Fixed the camera thread and device listeners that `DefaultMeetingSession` left running after `audioVideo.stop()`. The internal camera source is now created by the first `startLocalVideo()`, which also moves its `videoInputSelected` event there.
 
 ## [0.25.5] - 2026-08-25
 

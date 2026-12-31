@@ -55,7 +55,8 @@ class DefaultCameraCaptureSource @JvmOverloads constructor(
     private val eventAnalyticsController: EventAnalyticsController?,
     private val cameraManager: CameraManager = context.getSystemService(
         Context.CAMERA_SERVICE
-    ) as CameraManager
+    ) as CameraManager,
+    initialDevice: MediaDevice? = null
 ) : CameraCaptureSource, VideoSink {
     private val handler: Handler
 
@@ -130,7 +131,7 @@ class DefaultCameraCaptureSource @JvmOverloads constructor(
         handler = Handler(thread.looper)
 
         // Initializing the device in the init block rather than at declaration to allow it to emit the corresponding meeting event.
-        device = MediaDevice.listVideoDevices(cameraManager)
+        device = initialDevice ?: MediaDevice.listVideoDevices(cameraManager)
             .firstOrNull { it.type == MediaDeviceType.VIDEO_FRONT_CAMERA } ?: MediaDevice.listVideoDevices(cameraManager)
             .firstOrNull { it.type == MediaDeviceType.VIDEO_BACK_CAMERA }
     }

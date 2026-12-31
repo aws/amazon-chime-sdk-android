@@ -31,6 +31,7 @@ import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoSource
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoSubscriptionConfiguration
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoTileController
 import com.amazonaws.services.chime.sdk.meetings.audiovideo.video.VideoTileObserver
+import com.amazonaws.services.chime.sdk.meetings.device.DefaultDeviceController
 import com.amazonaws.services.chime.sdk.meetings.device.DeviceChangeObserver
 import com.amazonaws.services.chime.sdk.meetings.device.DeviceController
 import com.amazonaws.services.chime.sdk.meetings.device.MediaDevice
@@ -60,6 +61,7 @@ class DefaultAudioVideoFacade(
 
     override fun start(audioVideoConfiguration: AudioVideoConfiguration) {
         appStateMonitor.start()
+        (deviceController as? DefaultDeviceController)?.registerDeviceCallbacks()
         checkAudioPermissions(audioVideoConfiguration.audioDeviceCapabilities)
         audioVideoController.start(audioVideoConfiguration)
     }
@@ -83,6 +85,7 @@ class DefaultAudioVideoFacade(
     override fun stop() {
         appStateMonitor.stop()
         audioVideoController.stop()
+        (deviceController as? DefaultDeviceController)?.unregisterDeviceCallbacks()
     }
 
     override fun startLocalVideo() {

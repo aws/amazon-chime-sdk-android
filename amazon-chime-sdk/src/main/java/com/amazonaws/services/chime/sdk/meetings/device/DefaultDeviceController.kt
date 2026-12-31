@@ -81,11 +81,27 @@ class DefaultDeviceController @VisibleForTesting internal constructor(
 
     private val TAG = "DefaultDeviceController"
 
+    private var areDeviceCallbacksRegistered = false
+
     init {
+        registerDeviceCallbacks()
+    }
+
+    /**
+     * Registers the system callbacks that report audio device changes, and lets the Bluetooth
+     * router listen for routing changes. Called on creation and again when a stopped session is
+     * started again. Calling it while already registered has no effect.
+     */
+    @SuppressLint("NewApi")
+    @Synchronized
+    internal fun registerDeviceCallbacks() {
+        if (areDeviceCallbacksRegistered) return
+
         if (buildVersion >= AUDIO_MANAGER_API_LEVEL) {
-            registerAudioDeviceCallback()
+            audioDeviceCallback = createAudioDeviceCallback()
+            audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
         } else {
-            receiver = object : BroadcastReceiver() {
+            val deviceReceiver = receiver ?: object : BroadcastReceiver() {
                 override fun onReceive(context: Context?, intent: Intent?) {
                     // There is gap between notification and audioManager recognizing bluetooth devices
                     if (intent?.action == BluetoothDevice.ACTION_ACL_CONNECTED) {
@@ -94,12 +110,40 @@ class DefaultDeviceController @VisibleForTesting internal constructor(
                     notifyAudioDeviceChange()
                 }
             }
-            context.registerReceiver(receiver, IntentFilter(Intent.ACTION_HEADSET_PLUG))
-            context.registerReceiver(receiver, IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED))
+            receiver = deviceReceiver
+            context.registerReceiver(deviceReceiver, IntentFilter(Intent.ACTION_HEADSET_PLUG))
+            context.registerReceiver(deviceReceiver, IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED))
             context.registerReceiver(
-                receiver, IntentFilter(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+                deviceReceiver, IntentFilter(BluetoothDevice.ACTION_ACL_DISCONNECTED)
             )
         }
+        bluetoothAudioRouter.startMonitoring()
+        areDeviceCallbacksRegistered = true
+    }
+
+    /**
+     * Unregisters everything [registerDeviceCallbacks] registered and cancels any pending Bluetooth
+     * routing. Calling it while not registered has no effect.
+     */
+    @SuppressLint("NewApi")
+    @Synchronized
+    internal fun unregisterDeviceCallbacks() {
+        if (!areDeviceCallbacksRegistered) return
+        areDeviceCallbacksRegistered = false
+
+        if (buildVersion >= AUDIO_MANAGER_API_LEVEL) {
+            audioDeviceCallback?.let { audioManager.unregisterAudioDeviceCallback(it) }
+            audioDeviceCallback = null
+        } else {
+            receiver?.let {
+                try {
+                    context.unregisterReceiver(it)
+                } catch (exception: IllegalArgumentException) {
+                    logger.warn(TAG, "Audio device receiver was not registered: ${exception.message}")
+                }
+            }
+        }
+        bluetoothAudioRouter.stopMonitoring()
     }
 
     @SuppressLint("NewApi")
@@ -397,15 +441,5 @@ class DefaultDeviceController @VisibleForTesting internal constructor(
                 notifyAudioDeviceChange()
             }
         }
-    }
-
-    /**
-     * Registers the AudioDeviceCallback with the AudioManager.
-     * Requires API level 23+.
-     */
-    @SuppressLint("NewApi")
-    private fun registerAudioDeviceCallback() {
-        audioDeviceCallback = createAudioDeviceCallback()
-        audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
     }
 }

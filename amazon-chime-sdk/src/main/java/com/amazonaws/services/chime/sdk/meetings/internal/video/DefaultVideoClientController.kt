@@ -63,22 +63,15 @@ class DefaultVideoClientController(
 
     private val gson = Gson()
 
-    private val cameraCaptureSource: DefaultCameraCaptureSource
+    private var internalCameraCaptureSource: DefaultCameraCaptureSource? = null
+    private val internalCaptureSourceLock = Any()
+    private var lastInternalCamera: MediaDevice? = null
+    private var switchCameraOnCreate = false
     private var videoSourceAdapter = VideoSourceAdapter()
     private var isUsingInternalCaptureSource = false
     private val videoClientStopMutex = Mutex()
     init {
         videoClientStateController.bindLifecycleHandler(this)
-
-        val surfaceTextureCaptureSourceFactory =
-            DefaultSurfaceTextureCaptureSourceFactory(logger, eglCoreFactory)
-        cameraCaptureSource =
-            DefaultCameraCaptureSource(
-                context,
-                logger,
-                surfaceTextureCaptureSourceFactory,
-                eventAnalyticsController
-            )
     }
 
     private var videoClient: VideoClient? = null
@@ -107,6 +100,8 @@ class DefaultVideoClientController(
                 // if multiple such threads are called at the same time.
                 videoClientStateController.stop()
 
+                releaseInternalCaptureSource()
+
                 // We put release eglCore under mutex as a race condition may decrease its reference counter
                 // below 0 and cause crashes if multiple such calls happen together.
                 eglCore?.release()
@@ -121,14 +116,17 @@ class DefaultVideoClientController(
     }
 
     override fun startLocalVideo(config: LocalVideoConfiguration) {
-        if (!videoClientStateController.canAct(VideoClientState.INITIALIZED)) return
-        videoSourceAdapter.source = cameraCaptureSource
-        logger.info(TAG, "Setting external video source in media client to internal camera source")
-        videoClient?.setExternalVideoSource(videoSourceAdapter, eglCore?.eglContext)
-        videoClient?.setSending(true)
+        synchronized(internalCaptureSourceLock) {
+            if (!videoClientStateController.canAct(VideoClientState.INITIALIZED)) return
+            val cameraCaptureSource = getOrCreateInternalCaptureSource()
+            videoSourceAdapter.source = cameraCaptureSource
+            logger.info(TAG, "Setting external video source in media client to internal camera source")
+            videoClient?.setExternalVideoSource(videoSourceAdapter, eglCore?.eglContext)
+            videoClient?.setSending(true)
 
-        cameraCaptureSource.start()
-        isUsingInternalCaptureSource = true
+            cameraCaptureSource.start()
+            isUsingInternalCaptureSource = true
+        }
         config.safeMaxBitRateKbps.let {
             if (it > 0) videoClient?.setMaxBitRateKbps(it)
         }
@@ -176,13 +174,20 @@ class DefaultVideoClientController(
 
     override fun getActiveCamera(): MediaDevice? {
         if (isUsingInternalCaptureSource) {
-            return cameraCaptureSource.device
+            return internalCameraCaptureSource?.device
         }
         return null
     }
 
     override fun switchCamera() {
-        cameraCaptureSource.switchCamera()
+        synchronized(internalCaptureSourceLock) {
+            val source = internalCameraCaptureSource
+            if (source == null) {
+                switchCameraOnCreate = !switchCameraOnCreate
+            } else {
+                source.switchCamera()
+            }
+        }
     }
 
     override fun setRemotePaused(isPaused: Boolean, videoId: Int) {
@@ -313,9 +318,36 @@ class DefaultVideoClientController(
     }
 
     private fun stopInternalCaptureSourceIfRunning() {
-        if (isUsingInternalCaptureSource) {
-            cameraCaptureSource.stop()
-            isUsingInternalCaptureSource = false
+        synchronized(internalCaptureSourceLock) {
+            if (isUsingInternalCaptureSource) {
+                internalCameraCaptureSource?.stop()
+                isUsingInternalCaptureSource = false
+            }
+        }
+    }
+
+    private fun getOrCreateInternalCaptureSource(): DefaultCameraCaptureSource =
+        internalCameraCaptureSource ?: DefaultCameraCaptureSource(
+            context,
+            logger,
+            DefaultSurfaceTextureCaptureSourceFactory(logger, eglCoreFactory),
+            eventAnalyticsController,
+            initialDevice = lastInternalCamera
+        ).also { source ->
+            if (switchCameraOnCreate) {
+                source.switchCamera()
+                switchCameraOnCreate = false
+            }
+            internalCameraCaptureSource = source
+        }
+
+    private fun releaseInternalCaptureSource() {
+        synchronized(internalCaptureSourceLock) {
+            val source = internalCameraCaptureSource ?: return
+            stopInternalCaptureSourceIfRunning()
+            lastInternalCamera = source.device
+            source.release()
+            internalCameraCaptureSource = null
         }
     }
 }
